@@ -947,6 +947,100 @@
                 }
             }
         },
+        "/v1/dv-admin/auth/password-expired/change": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Requires the restricted token returned by login with password_expired=true and the code sent to the email. All previous user tokens are revoked.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Change expired password",
+                "parameters": [
+                    {
+                        "description": "Code and new password",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ChangeExpiredPasswordRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/JSONResponse-AuthResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/dv-admin/auth/password-expired/send-code": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Requires the restricted token returned by login with password_expired=true",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Send code to change expired password",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/JSONResponse-string"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/dv-admin/auth/register": {
             "post": {
                 "description": "Register a new user",
@@ -12298,6 +12392,10 @@
         "AuthResponse": {
             "type": "object",
             "properties": {
+                "password_expired": {
+                    "description": "PasswordExpired means the token is restricted: it is accepted only by /auth/password-expired/* endpoints",
+                    "type": "boolean"
+                },
                 "token": {
                     "type": "string"
                 }
@@ -12538,6 +12636,31 @@
                 },
                 "new_email_confirmation": {
                     "type": "string"
+                }
+            }
+        },
+        "ChangeExpiredPasswordRequest": {
+            "type": "object",
+            "required": [
+                "code",
+                "password",
+                "password_confirmation"
+            ],
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "password": {
+                    "type": "string",
+                    "format": "password",
+                    "maxLength": 32,
+                    "minLength": 8
+                },
+                "password_confirmation": {
+                    "type": "string",
+                    "format": "password",
+                    "maxLength": 32,
+                    "minLength": 8
                 }
             }
         },

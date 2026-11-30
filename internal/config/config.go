@@ -34,6 +34,12 @@ type (
 		Updater             Updater             `yaml:"updater"`
 		Turnstile           Turnstile           `yaml:"turnstile"`
 		AML                 AML                 `yaml:"aml"`
+		Auth                Auth                `yaml:"auth"`
+	}
+
+	Auth struct {
+		PasswordMaxAge         time.Duration `yaml:"password_max_age" default:"8760h" usage:"force password change on login when it is older, 0 disables" example:"2160h"`
+		PasswordChangeTokenTTL time.Duration `yaml:"password_change_token_ttl" default:"15m" usage:"lifetime of the restricted token to change an expired password"`
 	}
 
 	AppConfig struct {

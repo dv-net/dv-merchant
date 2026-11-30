@@ -38,5 +38,6 @@ func NewRegisterUserInfo(info *user.RegisterUserDTO, roles []models.UserRole) *R
 }
 
 type AuthResponse struct {
-	Token string `json:"token"`
+	Token           string `json:"token"`
+	PasswordExpired bool   `json:"password_expired"`
 } //	@name	AuthResponse

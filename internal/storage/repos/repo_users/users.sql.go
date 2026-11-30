@@ -34,9 +34,10 @@ func (q *Queries) ChangeEmail(ctx context.Context, arg ChangeEmailParams) error 
 const changePassword = `-- name: ChangePassword :one
 UPDATE users
 SET password=$1,
+    password_changed_at=now(),
     updated_at=now()
 WHERE id = $2
-RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at
+RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at
 `
 
 type ChangePasswordParams struct {
@@ -65,6 +66,7 @@ func (q *Queries) ChangePassword(ctx context.Context, arg ChangePasswordParams) 
 		&i.RateScale,
 		&i.DvnetToken,
 		&i.TwoFaResetExpiresAt,
+		&i.PasswordChangedAt,
 	)
 	return &i, err
 }
@@ -118,7 +120,7 @@ func (q *Queries) GetActiveProcessingOwnersWithTronDelegate(ctx context.Context,
 }
 
 const getAllWithExchangeEnabled = `-- name: GetAllWithExchangeEnabled :many
-SELECT id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at
+SELECT id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at
 FROM users
 WHERE exchange_slug IS NOT NULL
 `
@@ -150,6 +152,7 @@ func (q *Queries) GetAllWithExchangeEnabled(ctx context.Context) ([]*models.User
 			&i.RateScale,
 			&i.DvnetToken,
 			&i.TwoFaResetExpiresAt,
+			&i.PasswordChangedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -162,7 +165,7 @@ func (q *Queries) GetAllWithExchangeEnabled(ctx context.Context) ([]*models.User
 }
 
 const getByEmail = `-- name: GetByEmail :one
-SELECT id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at
+SELECT id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at
 FROM users
 WHERE email = $1
 LIMIT 1
@@ -189,12 +192,13 @@ func (q *Queries) GetByEmail(ctx context.Context, email string) (*models.User, e
 		&i.RateScale,
 		&i.DvnetToken,
 		&i.TwoFaResetExpiresAt,
+		&i.PasswordChangedAt,
 	)
 	return &i, err
 }
 
 const getByID = `-- name: GetByID :one
-SELECT id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at
+SELECT id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at
 FROM users
 WHERE id = $1
 LIMIT 1
@@ -221,12 +225,13 @@ func (q *Queries) GetByID(ctx context.Context, id uuid.UUID) (*models.User, erro
 		&i.RateScale,
 		&i.DvnetToken,
 		&i.TwoFaResetExpiresAt,
+		&i.PasswordChangedAt,
 	)
 	return &i, err
 }
 
 const getUnverifed = `-- name: GetUnverifed :many
-SELECT id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at
+SELECT id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at
 FROM users
 WHERE email_verified_at IS NULL
   AND created_at < NOW() - INTERVAL '30 day'
@@ -259,6 +264,7 @@ func (q *Queries) GetUnverifed(ctx context.Context) ([]*models.User, error) {
 			&i.RateScale,
 			&i.DvnetToken,
 			&i.TwoFaResetExpiresAt,
+			&i.PasswordChangedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -292,7 +298,7 @@ UPDATE users
 SET banned=$1,
     updated_at=now()
 WHERE id = $2
-RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at
+RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at
 `
 
 type UpdateBannedParams struct {
@@ -321,6 +327,7 @@ func (q *Queries) UpdateBanned(ctx context.Context, arg UpdateBannedParams) (*mo
 		&i.RateScale,
 		&i.DvnetToken,
 		&i.TwoFaResetExpiresAt,
+		&i.PasswordChangedAt,
 	)
 	return &i, err
 }
@@ -346,7 +353,7 @@ UPDATE users
 SET email_verified_at=now(),
     updated_at=now()
 WHERE id = $1
-RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at
+RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at
 `
 
 func (q *Queries) UpdateEmailVerifiedAt(ctx context.Context, id uuid.UUID) (*models.User, error) {
@@ -370,6 +377,7 @@ func (q *Queries) UpdateEmailVerifiedAt(ctx context.Context, id uuid.UUID) (*mod
 		&i.RateScale,
 		&i.DvnetToken,
 		&i.TwoFaResetExpiresAt,
+		&i.PasswordChangedAt,
 	)
 	return &i, err
 }
@@ -379,7 +387,7 @@ UPDATE users
 SET exchange_slug=$1,
     updated_at=now()
 WHERE id = $2
-RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at
+RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at
 `
 
 type UpdateExchangeParams struct {
@@ -408,6 +416,7 @@ func (q *Queries) UpdateExchange(ctx context.Context, arg UpdateExchangeParams) 
 		&i.RateScale,
 		&i.DvnetToken,
 		&i.TwoFaResetExpiresAt,
+		&i.PasswordChangedAt,
 	)
 	return &i, err
 }
@@ -417,7 +426,7 @@ UPDATE users
 SET processing_owner_id=$1,
     updated_at=now()
 WHERE id = $2
-RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at
+RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at
 `
 
 type UpdateProcessingOwnerIdParams struct {
@@ -446,6 +455,7 @@ func (q *Queries) UpdateProcessingOwnerId(ctx context.Context, arg UpdateProcess
 		&i.RateScale,
 		&i.DvnetToken,
 		&i.TwoFaResetExpiresAt,
+		&i.PasswordChangedAt,
 	)
 	return &i, err
 }

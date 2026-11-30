@@ -129,14 +129,15 @@ func (h *Handler) login(c fiber.Ctx) error {
 		return err
 	}
 	ctx := c.Context()
-	token, err := h.services.AuthService.Auth(ctx, *dto)
+	res, err := h.services.AuthService.Auth(ctx, *dto)
 
-	if token == nil || err != nil {
+	if res == nil || res.Token == nil || err != nil {
 		return apierror.New(errs.ErrNoMatchesFound).SetHttpCode(fiber.StatusBadRequest)
 	}
 
 	return c.JSON(response.OkByData(auth_response.AuthResponse{
-		Token: token.FullToken,
+		Token:           res.Token.FullToken,
+		PasswordExpired: res.PasswordExpired,
 	}))
 }
 
@@ -159,14 +160,25 @@ func (h *Handler) initAuthRoutes(v1 fiber.Router) {
 		h.login,
 	)
 	auth.Post("/logout", middleware.AuthMiddleware(h.services.AuthService), h.logout)
+
+	passwordExpired := auth.Group("/password-expired", middleware.PasswordChangeAuthMiddleware(h.services.AuthService))
+	passwordExpired.Post("/send-code",
+		middleware.LimiterMiddleware(passwordChangeMaxAttempts, authLimiterWindowSec, middleware.WithSlidingWindow),
+		h.passwordExpiredSendCode,
+	)
+	passwordExpired.Post("/change",
+		middleware.LimiterMiddleware(passwordChangeMaxAttempts, authLimiterWindowSec, middleware.WithSlidingWindow),
+		h.passwordExpiredChange,
+	)
 }
 
 // Register limits are per client IP, login limits per client IP + email
 // (see http.proxy_header for deployments behind a reverse proxy).
 const (
-	authLimiterWindowSec = 60
-	loginMaxAttempts     = 10
-	registerMaxAttempts  = 5
+	authLimiterWindowSec      = 60
+	loginMaxAttempts          = 10
+	registerMaxAttempts       = 5
+	passwordChangeMaxAttempts = 5
 )
 
 // logout revokes the current bearer token

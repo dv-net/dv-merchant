@@ -120,3 +120,6 @@ aml:
   coin_kyt:
     enabled: true
     base_url: https://explorer.coinkyt.com/openapi/
+auth:
+  password_max_age: 8760h0m0s
+  password_change_token_ttl: 15m0s

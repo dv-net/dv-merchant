@@ -505,6 +505,7 @@ type User struct {
 	RateScale           decimal.Decimal  `db:"rate_scale" json:"rate_scale"`
 	DvnetToken          pgtype.Text      `db:"dvnet_token" json:"dvnet_token"`
 	TwoFaResetExpiresAt pgtype.Timestamp `db:"two_fa_reset_expires_at" json:"two_fa_reset_expires_at"`
+	PasswordChangedAt   pgtype.Timestamp `db:"password_changed_at" json:"password_changed_at"`
 } //	@name	User
 
 type UserAddressBook struct {

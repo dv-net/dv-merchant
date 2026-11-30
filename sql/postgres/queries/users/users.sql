@@ -13,6 +13,7 @@ LIMIT 1;
 -- name: ChangePassword :one
 UPDATE users
 SET password=$1,
+    password_changed_at=now(),
     updated_at=now()
 WHERE id = $2
 RETURNING *;
