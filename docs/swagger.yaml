@@ -251,6 +251,10 @@ definitions:
     type: object
   AuthResponse:
     properties:
+      password_expired:
+        description: 'PasswordExpired means the token is restricted: it is accepted
+          only by /auth/password-expired/* endpoints'
+        type: boolean
       token:
         type: string
     type: object
@@ -420,6 +424,25 @@ definitions:
         type: string
     required:
     - new_email
+    type: object
+  ChangeExpiredPasswordRequest:
+    properties:
+      code:
+        type: integer
+      password:
+        format: password
+        maxLength: 32
+        minLength: 8
+        type: string
+      password_confirmation:
+        format: password
+        maxLength: 32
+        minLength: 8
+        type: string
+    required:
+    - code
+    - password
+    - password_confirmation
     type: object
   ChangePasswordInternalRequest:
     properties:
@@ -5813,6 +5836,66 @@ paths:
       security:
       - BearerAuth: []
       summary: Logout
+      tags:
+      - Auth
+  /v1/dv-admin/auth/password-expired/change:
+    post:
+      consumes:
+      - application/json
+      description: Requires the restricted token returned by login with password_expired=true
+        and the code sent to the email. All previous user tokens are revoked.
+      parameters:
+      - description: Code and new password
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/ChangeExpiredPasswordRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/JSONResponse-AuthResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/APIErrors'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/APIErrors'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/APIErrors'
+      security:
+      - BearerAuth: []
+      summary: Change expired password
+      tags:
+      - Auth
+  /v1/dv-admin/auth/password-expired/send-code:
+    post:
+      description: Requires the restricted token returned by login with password_expired=true
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/JSONResponse-string'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/APIErrors'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/APIErrors'
+      security:
+      - BearerAuth: []
+      summary: Send code to change expired password
       tags:
       - Auth
   /v1/dv-admin/auth/register:

@@ -907,6 +907,7 @@ schemas:
                 - updated_at
               column_values:
                 created_at: now()
+                password_changed_at: now()
             delete: { }
             find:
               name: GetAll
@@ -929,6 +930,7 @@ schemas:
                 - processing_owner_id
                 - dvnet_token
                 - two_fa_reset_expires_at
+                - password_changed_at
                 - banned
                 - rate_scale
                 - deleted_at

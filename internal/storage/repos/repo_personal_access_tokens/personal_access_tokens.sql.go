@@ -26,6 +26,20 @@ func (q *Queries) ClearAllByUser(ctx context.Context, arg ClearAllByUserParams) 
 	return err
 }
 
+const deleteByUserAndName = `-- name: DeleteByUserAndName :exec
+DELETE FROM personal_access_tokens WHERE tokenable_type = 'user' AND tokenable_id = $1 AND name = $2
+`
+
+type DeleteByUserAndNameParams struct {
+	TokenableID uuid.UUID `db:"tokenable_id" json:"tokenable_id"`
+	Name        string    `db:"name" json:"name"`
+}
+
+func (q *Queries) DeleteByUserAndName(ctx context.Context, arg DeleteByUserAndNameParams) error {
+	_, err := q.db.Exec(ctx, deleteByUserAndName, arg.TokenableID, arg.Name)
+	return err
+}
+
 const getByToken = `-- name: GetByToken :one
 SELECT id, tokenable_type, tokenable_id, name, token, last_used_at, expires_at, created_at, updated_at FROM personal_access_tokens WHERE (expires_at > now() OR expires_at IS NULL)  AND token=$1 LIMIT 1
 `

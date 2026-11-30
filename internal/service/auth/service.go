@@ -35,8 +35,11 @@ type ClientInfo struct {
 
 type IAuth interface { //nolint:interfacebloat
 	RegisterUser(ctx context.Context, dto *user.CreateUserDTO) (*user.RegisterUserDTO, error)
-	Auth(ctx context.Context, dto auth_request.AuthRequest) (*Token, error)
+	Auth(ctx context.Context, dto auth_request.AuthRequest) (*LoginResult, error)
 	GetUserByToken(ctx context.Context, hashedToken string) (*models.User, error)
+	GetUserByPasswordChangeToken(ctx context.Context, hashedToken string) (*models.User, error)
+	SendPasswordChangeCode(ctx context.Context, usr *models.User) error
+	ChangeExpiredPassword(ctx context.Context, usr *models.User, dto ChangeExpiredPasswordDTO) (*Token, error)
 	Logout(ctx context.Context, hashedToken string) error
 	AuthByUser(ctx context.Context, user *models.User) (*Token, error)
 	AuthByWallet(ctx context.Context, w *models.Wallet) (*Token, error)
@@ -111,7 +114,7 @@ func (s *Service) RegisterUser(ctx context.Context, dto *user.CreateUserDTO) (*u
 	return rUserDto, nil
 }
 
-func (s *Service) Auth(ctx context.Context, dto auth_request.AuthRequest) (*Token, error) {
+func (s *Service) Auth(ctx context.Context, dto auth_request.AuthRequest) (*LoginResult, error) {
 	userForAuth, err := s.userService.GetUserByEmail(ctx, dto.Email)
 	if err != nil {
 		return nil, err
@@ -125,22 +128,32 @@ func (s *Service) Auth(ctx context.Context, dto auth_request.AuthRequest) (*Toke
 		return nil, err
 	}
 
+	// An expired password gets only a short-lived restricted token, usable to change the password.
+	if isPasswordExpired(userForAuth, s.passwordMaxAge(), time.Now()) {
+		token, err := s.createNewToken(ctx, tokenTypeUser, userForAuth.ID, tokenNamePasswordChange,
+			new(time.Now().Add(s.passwordChangeTokenTTL())))
+		if err != nil {
+			return nil, err
+		}
+		return &LoginResult{Token: token, PasswordExpired: true}, nil
+	}
+
 	// Every user token gets an expiry; "remember me" only extends it up to a hard ceiling.
 	ttl := userTokenTTL
 	if dto.RememberMe {
 		ttl = userRememberMeTokenTTL
 	}
 
-	token, err := s.createNewToken(ctx, "user", userForAuth.ID, "AuthToken", new(time.Now().Add(ttl)))
+	token, err := s.createNewToken(ctx, tokenTypeUser, userForAuth.ID, tokenNameAuth, new(time.Now().Add(ttl)))
 	if err != nil {
 		return nil, err
 	}
 
-	return token, nil
+	return &LoginResult{Token: token}, nil
 }
 
 func (s *Service) AuthByUser(ctx context.Context, user *models.User) (*Token, error) {
-	return s.createNewToken(ctx, "user", user.ID, "AuthToken", new(time.Now().Add(userTokenTTL)))
+	return s.createNewToken(ctx, tokenTypeUser, user.ID, tokenNameAuth, new(time.Now().Add(userTokenTTL)))
 }
 
 const (
@@ -148,10 +161,19 @@ const (
 	userRememberMeTokenTTL = 30 * 24 * time.Hour
 )
 
+// GetUserByToken resolves a full user session token. Restricted (password change) and wallet tokens are rejected.
 func (s *Service) GetUserByToken(ctx context.Context, hashedToken string) (*models.User, error) {
+	return s.getUserByTokenName(ctx, hashedToken, tokenNameAuth)
+}
+
+func (s *Service) getUserByTokenName(ctx context.Context, hashedToken, name string) (*models.User, error) {
 	token, err := s.resolveToken(ctx, hashedToken)
 	if err != nil {
 		return nil, err
+	}
+
+	if token.TokenableType != tokenTypeUser || token.Name != name {
+		return nil, ErrTokenExpired
 	}
 
 	u, err := s.userService.GetUserByID(ctx, token.TokenableID)
@@ -269,6 +291,7 @@ func (s *Service) createNewToken(
 	tID uuid.UUID,
 	name string,
 	expires *time.Time,
+	opts ...repos.Option,
 ) (*Token, error) {
 	token, err := generateTokenString()
 	if err != nil {
@@ -282,7 +305,7 @@ func (s *Service) createNewToken(
 		ExpiresAt:     expires,
 	}
 
-	_, err = s.storage.PersonalAccessToken().Create(ctx, params)
+	_, err = s.storage.PersonalAccessToken(opts...).Create(ctx, params)
 	if err != nil {
 		return nil, err
 	}

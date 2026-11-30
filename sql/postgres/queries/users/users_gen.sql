@@ -1,6 +1,6 @@
 -- name: Create :one
-INSERT INTO users (email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), $9, $10, $11, $12, $13, $14)
+INSERT INTO users (email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), $9, $10, $11, $12, $13, $14, now())
 	RETURNING *;
 
 -- name: Delete :exec

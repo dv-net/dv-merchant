@@ -15,9 +15,9 @@ import (
 )
 
 const create = `-- name: Create :one
-INSERT INTO users (email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), $9, $10, $11, $12, $13, $14)
-	RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at
+INSERT INTO users (email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), $9, $10, $11, $12, $13, $14, now())
+	RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at
 `
 
 type CreateParams struct {
@@ -73,6 +73,7 @@ func (q *Queries) Create(ctx context.Context, arg CreateParams) (*models.User, e
 		&i.RateScale,
 		&i.DvnetToken,
 		&i.TwoFaResetExpiresAt,
+		&i.PasswordChangedAt,
 	)
 	return &i, err
 }
@@ -87,7 +88,7 @@ func (q *Queries) Delete(ctx context.Context, id uuid.UUID) error {
 }
 
 const getAll = `-- name: GetAll :many
-SELECT id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at FROM users WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT $1 OFFSET $2
+SELECT id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at FROM users WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT $1 OFFSET $2
 `
 
 type GetAllParams struct {
@@ -122,6 +123,7 @@ func (q *Queries) GetAll(ctx context.Context, arg GetAllParams) ([]*models.User,
 			&i.RateScale,
 			&i.DvnetToken,
 			&i.TwoFaResetExpiresAt,
+			&i.PasswordChangedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -137,7 +139,7 @@ const update = `-- name: Update :one
 UPDATE users
 	SET location=$1, language=$2, rate_source=$3, updated_at=now(), exchange_slug=$4
 WHERE id=$5
-	RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at
+	RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at
 `
 
 type UpdateParams struct {
@@ -175,6 +177,7 @@ func (q *Queries) Update(ctx context.Context, arg UpdateParams) (*models.User, e
 		&i.RateScale,
 		&i.DvnetToken,
 		&i.TwoFaResetExpiresAt,
+		&i.PasswordChangedAt,
 	)
 	return &i, err
 }

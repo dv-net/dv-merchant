@@ -15,6 +15,7 @@ type Querier interface {
 	ClearAllByUser(ctx context.Context, arg ClearAllByUserParams) error
 	Create(ctx context.Context, arg CreateParams) (*models.PersonalAccessToken, error)
 	Delete(ctx context.Context, id uuid.UUID) error
+	DeleteByUserAndName(ctx context.Context, arg DeleteByUserAndNameParams) error
 	GetByToken(ctx context.Context, token string) (*models.PersonalAccessToken, error)
 }
 
