@@ -52,12 +52,12 @@ const (
 	CodeStatusAddressEmptyBalance  = 4001
 )
 
-// isRetryableProcessingError reports whether err is specifically the "not enough balance for
-// transfer" error from initializeTransfer — the only case where no transfer was created and the
-// same withdrawal is expected to be retried later once the processing wallet balance is topped up.
+// isRetryableProcessingError reports whether err is a "not enough balance for transfer" error
+// from initializeTransfer — the cases where no transfer was created and the same withdrawal is
+// expected to be retried later once the processing wallet balance is topped up.
 func isRetryableProcessingError(err error) bool {
 	rpcCode, ok := processing.ErrorRPCCode(err)
-	return ok && rpcCode == CodeStatusNotEnoughBalance
+	return ok && (rpcCode == CodeStatusNotEnoughBalance || rpcCode == CodeStatusAddressEmptyBalance)
 }
 
 type service struct {
@@ -422,22 +422,8 @@ func (s *service) initializeTransfer(
 	_, processingErr := s.processing.FundsWithdrawal(ctx, params)
 
 	if processingErr != nil {
-		if connect.CodeOf(processingErr) == connect.CodeUnavailable {
-			return nil, ErrProcessingUnavailable
-		}
-		rpcCode, ok := processing.ErrorRPCCode(processingErr)
-		if connect.CodeOf(processingErr) == connect.CodeDeadlineExceeded ||
-			(ok && (rpcCode >= CodeStatusNotEnoughResources && rpcCode <= CodeStatusBlockchainIsDisabled)) {
-			s.logger.Debugln(
-				"processing code status",
-				"grpc_code", connect.CodeOf(processingErr).String(),
-				"rpc_code", rpcCode,
-			)
-			if rpcCode == CodeStatusBlockchainIsDisabled {
-				return nil, fmt.Errorf("blockchain [%s] is disabled: %w", params.Blockchain, ErrProcessingExplorerUnavailable)
-			}
-
-			return nil, processingErr
+		if err := s.processingErrorWithoutTransfer(processingErr, dto); err != nil {
+			return nil, err
 		}
 
 		transferStatus = models.TransferStatusFailed
@@ -464,6 +450,40 @@ func (s *service) initializeTransfer(
 	}
 
 	return transfer, nil
+}
+
+// processingErrorWithoutTransfer returns a non-nil error when the processing error must not
+// create a failed transfer: the withdrawal is left as is and retried on the next iteration.
+// A nil result means the transfer is saved with the failed status.
+func (s *service) processingErrorWithoutTransfer(processingErr error, dto TransferDto) error {
+	grpcCode := connect.CodeOf(processingErr)
+	if grpcCode == connect.CodeUnavailable {
+		return ErrProcessingUnavailable
+	}
+
+	rpcCode, ok := processing.ErrorRPCCode(processingErr)
+	if grpcCode == connect.CodeDeadlineExceeded ||
+		(ok && rpcCode >= CodeStatusNotEnoughResources && rpcCode <= CodeStatusBlockchainIsDisabled) {
+		s.logger.Debugln(
+			"processing code status",
+			"grpc_code", grpcCode.String(),
+			"rpc_code", rpcCode,
+		)
+		if rpcCode == CodeStatusBlockchainIsDisabled {
+			return fmt.Errorf("blockchain [%s] is disabled: %w", dto.Blockchain, ErrProcessingExplorerUnavailable)
+		}
+
+		return processingErr
+	}
+
+	// Withdrawal from processing wallet with insufficient balance (e.g. btc-like utxo balance
+	// is lower than the requested amount) stays queued until the balance is topped up,
+	// the same way as tron withdrawals waiting for resources.
+	if ok && rpcCode == CodeStatusAddressEmptyBalance && dto.Kind == models.TransferKindFromProcessing {
+		return processingErr
+	}
+
+	return nil
 }
 
 func (s *service) prepareWithdrawalAddressByUsed(
