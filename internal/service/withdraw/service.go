@@ -52,12 +52,12 @@ const (
 	CodeStatusAddressEmptyBalance  = 4001
 )
 
-// isRetryableProcessingError reports whether err is specifically the "not enough balance for
-// transfer" error from initializeTransfer — the only case where no transfer was created and the
-// same withdrawal is expected to be retried later once the processing wallet balance is topped up.
+// isRetryableProcessingError reports whether err is a "not enough balance for transfer" error
+// from initializeTransfer — the cases where no transfer was created and the same withdrawal is
+// expected to be retried later once the processing wallet balance is topped up.
 func isRetryableProcessingError(err error) bool {
 	rpcCode, ok := processing.ErrorRPCCode(err)
-	return ok && rpcCode == CodeStatusNotEnoughBalance
+	return ok && (rpcCode == CodeStatusNotEnoughBalance || rpcCode == CodeStatusAddressEmptyBalance)
 }
 
 type service struct {
@@ -437,6 +437,13 @@ func (s *service) initializeTransfer(
 				return nil, fmt.Errorf("blockchain [%s] is disabled: %w", params.Blockchain, ErrProcessingExplorerUnavailable)
 			}
 
+			return nil, processingErr
+		}
+
+		// Withdrawal from processing wallet with insufficient balance (e.g. btc-like utxo balance
+		// is lower than the requested amount) stays queued until the balance is topped up,
+		// the same way as tron withdrawals waiting for resources.
+		if ok && rpcCode == CodeStatusAddressEmptyBalance && dto.Kind == models.TransferKindFromProcessing {
 			return nil, processingErr
 		}
 
