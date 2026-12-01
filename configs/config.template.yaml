@@ -124,4 +124,4 @@ auth:
   password_max_age: 8760h0m0s
   password_change_token_ttl: 15m0s
 oauth:
-  base_url: https://gw.dv.net/auth
+  base_url: https://gw.dv.net/id

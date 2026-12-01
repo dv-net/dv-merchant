@@ -39,7 +39,7 @@ type (
 	}
 
 	OAuthConfig struct {
-		BaseURL string `yaml:"base_url" default:"https://gw.dv.net/auth" usage:"identity service base URL used to link a cloud account"`
+		BaseURL string `yaml:"base_url" default:"https://gw.dv.net/id" usage:"identity service base URL used to link a cloud account"`
 	}
 
 	Auth struct {
