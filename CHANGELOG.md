@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- feat: link a cloud account with an email code (`POST /v1/dv-admin/console/cloud-account/request-code`, `POST /v1/dv-admin/console/cloud-account/confirm`); `GET /v1/dv-admin/console/owner-data` is authorized only for that session. Identity service URL is `oauth.base_url` / `MERCHANT_OAUTH_BASE_URL` (default `https://id-api.dv.net`)
+
 [0.9.33]
 - feat: `GET /v1/dv-admin/aml/history` returns the checked transaction (`transaction_id`, `tx_hash`, `amount`, `amount_usd`, `currency_id`) and the payer `email` from the wallet; new `status` filter (`pending`, `success`, `failed`)
 - fix: `date_to` filter of `GET /v1/dv-admin/aml/history` used the `date_from` value; a date without time now includes the whole day, the total count of the pagination applies the same date filters as the items

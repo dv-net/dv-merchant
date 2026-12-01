@@ -39,6 +39,9 @@ const (
 	AnonymousTelemetry = "anonymous_telemetry"
 
 	StoreVerificationState = "store_verification_state"
+
+	OAuthClientUUID   = "oauth_client_uuid"
+	OAuthClientSecret = "oauth_client_secret"
 )
 
 var ExposedSettings = []string{
@@ -71,6 +74,8 @@ var SensitiveSettings = []string{
 	DvAdminSecretKey,
 	ProcessingClientID,
 	ProcessingClientKey,
+	OAuthClientUUID,
+	OAuthClientSecret,
 }
 
 var validRootSettings = map[string][]string{
@@ -79,6 +84,9 @@ var validRootSettings = map[string][]string{
 	ProcessingClientKey: nil,
 
 	DvAdminSecretKey: nil,
+
+	OAuthClientUUID:   nil,
+	OAuthClientSecret: nil,
 
 	RegistrationState: {FlagValueDisabled, FlagValueEnabled},
 
@@ -103,6 +111,9 @@ var immutableRootSettings = map[string]bool{
 	ProcessingClientKey: true,
 
 	ProcessingURL: true,
+
+	OAuthClientUUID:   true,
+	OAuthClientSecret: true,
 }
 
 type IRootSettings interface {

@@ -2,12 +2,11 @@
 package models
 
 import (
-	"time"
-
 	"github.com/dv-net/dv-merchant/internal/constants"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
+	"time"
 )
 
 type AmlCheck struct {
@@ -488,24 +487,27 @@ type UpdateBalanceQueue struct {
 } //	@name	UpdateBalanceQueue
 
 type User struct {
-	ID                  uuid.UUID        `db:"id" json:"id"`
-	Email               string           `db:"email" json:"email" validate:"required,email"`
-	EmailVerifiedAt     pgtype.Timestamp `db:"email_verified_at" json:"email_verified_at"`
-	Password            string           `db:"password" json:"password" validate:"required,min=8,max=32"`
-	RememberToken       pgtype.Text      `db:"remember_token" json:"remember_token"`
-	ProcessingOwnerID   uuid.NullUUID    `db:"processing_owner_id" json:"processing_owner_id"`
-	Location            string           `db:"location" json:"location" validate:"required,timezone"`
-	Language            string           `db:"language" json:"language"`
-	RateSource          RateSource       `db:"rate_source" json:"rate_source"`
-	CreatedAt           pgtype.Timestamp `db:"created_at" json:"created_at"`
-	UpdatedAt           pgtype.Timestamp `db:"updated_at" json:"updated_at"`
-	DeletedAt           pgtype.Timestamp `db:"deleted_at" json:"deleted_at"`
-	Banned              pgtype.Bool      `db:"banned" json:"banned"`
-	ExchangeSlug        *ExchangeSlug    `db:"exchange_slug" json:"exchange_slug"`
-	RateScale           decimal.Decimal  `db:"rate_scale" json:"rate_scale"`
-	DvnetToken          pgtype.Text      `db:"dvnet_token" json:"dvnet_token"`
-	TwoFaResetExpiresAt pgtype.Timestamp `db:"two_fa_reset_expires_at" json:"two_fa_reset_expires_at"`
-	PasswordChangedAt   pgtype.Timestamp `db:"password_changed_at" json:"password_changed_at"`
+	ID                   uuid.UUID        `db:"id" json:"id"`
+	Email                string           `db:"email" json:"email" validate:"required,email"`
+	EmailVerifiedAt      pgtype.Timestamp `db:"email_verified_at" json:"email_verified_at"`
+	Password             string           `db:"password" json:"password" validate:"required,min=8,max=32"`
+	RememberToken        pgtype.Text      `db:"remember_token" json:"remember_token"`
+	ProcessingOwnerID    uuid.NullUUID    `db:"processing_owner_id" json:"processing_owner_id"`
+	Location             string           `db:"location" json:"location" validate:"required,timezone"`
+	Language             string           `db:"language" json:"language"`
+	RateSource           RateSource       `db:"rate_source" json:"rate_source"`
+	CreatedAt            pgtype.Timestamp `db:"created_at" json:"created_at"`
+	UpdatedAt            pgtype.Timestamp `db:"updated_at" json:"updated_at"`
+	DeletedAt            pgtype.Timestamp `db:"deleted_at" json:"deleted_at"`
+	Banned               pgtype.Bool      `db:"banned" json:"banned"`
+	ExchangeSlug         *ExchangeSlug    `db:"exchange_slug" json:"exchange_slug"`
+	RateScale            decimal.Decimal  `db:"rate_scale" json:"rate_scale"`
+	DvnetToken           pgtype.Text      `db:"dvnet_token" json:"dvnet_token"`
+	TwoFaResetExpiresAt  pgtype.Timestamp `db:"two_fa_reset_expires_at" json:"two_fa_reset_expires_at"`
+	PasswordChangedAt    pgtype.Timestamp `db:"password_changed_at" json:"password_changed_at"`
+	OauthAccessToken     pgtype.Text      `db:"oauth_access_token" json:"oauth_access_token"`
+	OauthRefreshToken    pgtype.Text      `db:"oauth_refresh_token" json:"oauth_refresh_token"`
+	OauthAccessExpiresAt pgtype.Timestamp `db:"oauth_access_expires_at" json:"oauth_access_expires_at"`
 } //	@name	User
 
 type UserAddressBook struct {

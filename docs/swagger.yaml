@@ -493,6 +493,23 @@ definitions:
     required:
     - reason
     type: object
+  CloudEmailCodeConfirmRequest:
+    properties:
+      code:
+        type: string
+      email:
+        type: string
+    required:
+    - code
+    - email
+    type: object
+  CloudEmailCodeRequest:
+    properties:
+      email:
+        type: string
+    required:
+    - email
+    type: object
   CombinedStats:
     properties:
       available_bandwidth:
@@ -5973,6 +5990,63 @@ paths:
           schema:
             $ref: '#/definitions/APIErrors'
       summary: Get link for auth in dvnet
+      tags:
+      - DVnet
+  /v1/dv-admin/console/cloud-account/confirm:
+    post:
+      consumes:
+      - application/json
+      description: Exchanges the email code and links the cloud account. Tokens are
+        not returned
+      parameters:
+      - description: Email and code
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/CloudEmailCodeConfirmRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/JSONResponse-string'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/APIErrors'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/APIErrors'
+      summary: Confirm a cloud account code
+      tags:
+      - DVnet
+  /v1/dv-admin/console/cloud-account/request-code:
+    post:
+      consumes:
+      - application/json
+      description: Sends a one-time code to the email of the cloud account
+      parameters:
+      - description: Email
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/CloudEmailCodeRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/JSONResponse-string'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/APIErrors'
+      summary: Request a cloud account code
       tags:
       - DVnet
   /v1/dv-admin/console/owner-data:
