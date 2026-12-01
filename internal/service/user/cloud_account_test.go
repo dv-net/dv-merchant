@@ -1,0 +1,485 @@
+package user
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"net/http"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/dv-net/dv-merchant/internal/models"
+	"github.com/dv-net/dv-merchant/internal/service/setting"
+	"github.com/dv-net/dv-merchant/internal/settings"
+	"github.com/dv-net/dv-merchant/internal/storage/repos"
+	"github.com/dv-net/dv-merchant/pkg/admin_gateway"
+	admin_requests "github.com/dv-net/dv-merchant/pkg/admin_gateway/requests"
+	admin_responses "github.com/dv-net/dv-merchant/pkg/admin_gateway/responses"
+	"github.com/dv-net/dv-merchant/pkg/logger"
+	"github.com/dv-net/dv-merchant/pkg/oauth"
+	mxlogger "github.com/dv-net/mx/logger"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
+)
+
+func TestRequestCodeSkipsInstallationWhenClientExists(t *testing.T) {
+	identity := &fakeIdentity{}
+	install := &memInstall{uuid: "stored-client", secret: "stored-secret", uuidRow: true, secretRow: true}
+	svc := testCloudService(identity, install, &memTokens{}, &recordingAdmin{})
+
+	err := svc.RequestCloudEmailCode(context.Background(), &models.User{}, "Owner <owner@example.com>")
+	require.NoError(t, err)
+	require.Equal(t, 0, identity.createCalls)
+	require.Equal(t, 1, identity.requestCalls)
+	require.Equal(t, "owner@example.com", identity.lastEmail)
+	require.Equal(t, "stored-client", identity.lastClient)
+	require.Equal(t, "stored-secret", identity.lastSecret)
+}
+
+func TestRequestCodeCreatesInstallationOnce(t *testing.T) {
+	identity := &fakeIdentity{}
+	install := &memInstall{}
+	svc := testCloudService(identity, install, &memTokens{}, &recordingAdmin{})
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 2)
+	start := make(chan struct{})
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			errs <- svc.RequestCloudEmailCode(context.Background(), &models.User{}, "owner@example.com")
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		require.NoError(t, err)
+	}
+
+	require.Equal(t, 1, identity.createCalls)
+	require.Equal(t, 2, identity.requestCalls)
+	require.Equal(t, 1, install.saves)
+	require.Equal(t, "issued-client", install.uuid)
+	require.Equal(t, "issued-secret", install.secret)
+}
+
+func TestRequestCodeDoesNotCreateWhenInstallationIsIncomplete(t *testing.T) {
+	identity := &fakeIdentity{}
+	install := &memInstall{uuid: "stored-client", uuidRow: true}
+	svc := testCloudService(identity, install, &memTokens{}, &recordingAdmin{})
+
+	err := svc.RequestCloudEmailCode(context.Background(), &models.User{}, "owner@example.com")
+	require.ErrorIs(t, err, ErrCloudUnavailable)
+	require.Equal(t, 0, identity.createCalls)
+	require.Equal(t, 0, identity.requestCalls)
+}
+
+func TestRequestCodeFailureStaysGeneric(t *testing.T) {
+	identity := &fakeIdentity{requestStatus: http.StatusUnprocessableEntity}
+	install := &memInstall{uuid: "stored-client", secret: "stored-secret", uuidRow: true, secretRow: true}
+	svc := testCloudService(identity, install, &memTokens{}, &recordingAdmin{})
+
+	err := svc.RequestCloudEmailCode(context.Background(), &models.User{}, "owner@example.com")
+	require.ErrorIs(t, err, ErrCloudUnavailable)
+	require.NotErrorIs(t, err, ErrInvalidCloudCode)
+	require.NotContains(t, err.Error(), "client_secret")
+}
+
+func TestConfirmStoresTokensAndReturnsNone(t *testing.T) {
+	identity := &fakeIdentity{exchange: oauth.TokenPair{AccessToken: "access-secret", RefreshToken: "refresh-secret"}}
+	install := &memInstall{uuid: "stored-client", secret: "stored-secret", uuidRow: true, secretRow: true}
+	tokens := &memTokens{}
+	user := &models.User{ID: uuid.New()}
+	svc := testCloudService(identity, install, tokens, &recordingAdmin{})
+
+	err := svc.ConfirmCloudEmailCode(context.Background(), user, "owner@example.com", " 123456 ")
+	require.NoError(t, err)
+	require.Equal(t, 1, tokens.saves)
+	require.Equal(t, "access-secret", tokens.session.Access)
+	require.Equal(t, "refresh-secret", tokens.session.Refresh)
+	require.Equal(t, "123456", identity.lastCode)
+	require.Equal(t, 0, identity.createCalls)
+}
+
+func TestConfirmRejectsInvalidCode(t *testing.T) {
+	identity := &fakeIdentity{exchangeStatus: http.StatusUnprocessableEntity}
+	install := &memInstall{uuid: "stored-client", secret: "stored-secret", uuidRow: true, secretRow: true}
+	svc := testCloudService(identity, install, &memTokens{}, &recordingAdmin{})
+
+	err := svc.ConfirmCloudEmailCode(context.Background(), &models.User{ID: uuid.New()}, "owner@example.com", "000000")
+	require.ErrorIs(t, err, ErrInvalidCloudCode)
+	require.NotContains(t, err.Error(), "identity service")
+}
+
+func TestExpiredAccessRefreshesOnce(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	fresh := unsignedJWT(now.Add(10 * time.Minute).Unix())
+	identity := &fakeIdentity{refresh: oauth.TokenPair{AccessToken: fresh, RefreshToken: "rotated-refresh"}}
+	tokens := &memTokens{session: oauthSession{
+		Access:    unsignedJWT(now.Add(-time.Minute).Unix()),
+		Refresh:   "old-refresh",
+		ExpiresAt: now.Add(-time.Minute),
+	}}
+	svc := testCloudService(identity, &memInstall{}, tokens, &recordingAdmin{})
+	svc.clock = func() time.Time { return now }
+	userID := uuid.New()
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 2)
+	tokensOut := make(chan string, 2)
+	start := make(chan struct{})
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			token, err := svc.cloudAccess(context.Background(), userID)
+			errs <- err
+			tokensOut <- token
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	close(tokensOut)
+	for err := range errs {
+		require.NoError(t, err)
+	}
+	for token := range tokensOut {
+		require.Equal(t, fresh, token)
+	}
+
+	require.Equal(t, 1, identity.refreshCalls)
+	require.Equal(t, "rotated-refresh", tokens.session.Refresh)
+	require.Equal(t, fresh, tokens.session.Access)
+}
+
+func TestRefreshUnauthorizedClearsSession(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	identity := &fakeIdentity{refreshStatus: http.StatusUnauthorized}
+	tokens := &memTokens{session: oauthSession{Access: "stale", Refresh: "old-refresh", ExpiresAt: now.Add(-time.Hour)}}
+	admin := &recordingAdmin{}
+	svc := testCloudService(identity, &memInstall{}, tokens, admin)
+	svc.clock = func() time.Time { return now }
+	user := &models.User{
+		ID:         uuid.New(),
+		DvnetToken: pgtype.Text{String: "legacy-token", Valid: true},
+	}
+
+	data, err := svc.GetOwnerDataFromAdmin(context.Background(), user)
+	require.NoError(t, err)
+	require.False(t, data.IsAuthorized)
+	require.Equal(t, 1, tokens.clears)
+	require.Empty(t, tokens.session.Refresh)
+	require.Empty(t, admin.tokens)
+}
+
+func TestLegacyTokenDoesNotAuthorizeOwnerData(t *testing.T) {
+	admin := &recordingAdmin{}
+	svc := testCloudService(&fakeIdentity{}, &memInstall{}, &memTokens{}, admin)
+	user := &models.User{DvnetToken: pgtype.Text{String: "legacy-token", Valid: true}}
+
+	data, err := svc.GetOwnerDataFromAdmin(context.Background(), user)
+	require.NoError(t, err)
+	require.False(t, data.IsAuthorized)
+	require.Empty(t, admin.tokens)
+	require.Equal(t, 0, admin.ownerCalls)
+}
+
+func TestAdminUnauthorizedDoesNotClearCloudSession(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	access := unsignedJWT(now.Add(10 * time.Minute).Unix())
+	admin := &recordingAdmin{unauth: true}
+	tokens := &memTokens{session: oauthSession{Access: access, Refresh: "refresh", ExpiresAt: now.Add(10 * time.Minute)}}
+	svc := testCloudService(&fakeIdentity{}, &memInstall{}, tokens, admin)
+	svc.clock = func() time.Time { return now }
+	svc.settingsService = mapSettings{values: map[string]string{
+		setting.ProcessingClientID: "processing-client",
+		setting.DvAdminSecretKey:   "processing-secret",
+	}}
+
+	data, err := svc.GetOwnerDataFromAdmin(context.Background(), &models.User{ID: uuid.New()})
+	require.NoError(t, err)
+	require.False(t, data.IsAuthorized)
+	require.Equal(t, 0, tokens.clears)
+	require.Equal(t, "refresh", tokens.session.Refresh)
+	require.Equal(t, []string{access}, admin.tokens)
+}
+
+func TestOwnerDataUsesCloudAccess(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	access := unsignedJWT(now.Add(10 * time.Minute).Unix())
+	admin := &recordingAdmin{balance: decimal.NewFromInt(12)}
+	tokens := &memTokens{session: oauthSession{Access: access, Refresh: "refresh", ExpiresAt: now.Add(10 * time.Minute)}}
+	svc := testCloudService(&fakeIdentity{}, &memInstall{}, tokens, admin)
+	svc.clock = func() time.Time { return now }
+	svc.settingsService = mapSettings{values: map[string]string{
+		setting.ProcessingClientID: "processing-client",
+		setting.DvAdminSecretKey:   "processing-secret",
+	}}
+	ownerID := uuid.New()
+
+	data, err := svc.GetOwnerDataFromAdmin(context.Background(), &models.User{
+		ID:                ownerID,
+		ProcessingOwnerID: uuid.NullUUID{UUID: ownerID, Valid: true},
+		DvnetToken:        pgtype.Text{String: "legacy-token", Valid: true},
+	})
+	require.NoError(t, err)
+	require.True(t, data.IsAuthorized)
+	require.Equal(t, []string{access}, admin.tokens)
+	require.NotContains(t, admin.tokens, "legacy-token")
+	require.True(t, data.Balance.Equal(decimal.NewFromInt(12)))
+}
+
+func TestTelegramLinkUsesCloudAccess(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	access := unsignedJWT(now.Add(10 * time.Minute).Unix())
+	admin := &recordingAdmin{}
+	tokens := &memTokens{session: oauthSession{Access: access, Refresh: "refresh"}}
+	svc := testCloudService(&fakeIdentity{}, &memInstall{}, tokens, admin)
+	svc.clock = func() time.Time { return now }
+	svc.settingsService = mapSettings{values: map[string]string{
+		setting.ProcessingClientID: "processing-client",
+		setting.DvAdminSecretKey:   "processing-secret",
+	}}
+
+	link, err := svc.GenerateTgLink(context.Background(), &models.User{
+		ID:         uuid.New(),
+		DvnetToken: pgtype.Text{String: "legacy-token", Valid: true},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "https://t.me/example", link)
+	require.Equal(t, []string{access}, admin.tokens)
+}
+
+func testCloudService(identity *fakeIdentity, install *memInstall, tokens *memTokens, admin *recordingAdmin) *Service {
+	return &Service{
+		logger:   logger.New("test", mxlogger.Config{Level: "fatal"}),
+		identity: identity,
+		locks:    &memLock{},
+		install:  install,
+		tokens:   tokens,
+		dvAuth:   admin,
+	}
+}
+
+func unsignedJWT(exp int64) string {
+	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none"}`))
+	payload := base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf(`{"exp":%d}`, exp)))
+	return header + "." + payload + ".sig"
+}
+
+type memLock struct {
+	mu sync.Mutex
+}
+
+func (m *memLock) WithLock(ctx context.Context, _ int64, fn func(context.Context) error) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return fn(ctx)
+}
+
+type memInstall struct {
+	mu                 sync.Mutex
+	uuid, secret       string
+	uuidRow, secretRow bool
+	saves              int
+}
+
+func (m *memInstall) Load(context.Context) (string, string, installState, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.uuid, m.secret, classifyInstall(m.uuid, m.secret, m.uuidRow, m.secretRow), nil
+}
+
+func (m *memInstall) Save(_ context.Context, clientUUID, clientSecret string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.uuid = clientUUID
+	m.secret = clientSecret
+	m.uuidRow = true
+	m.secretRow = true
+	m.saves++
+	return nil
+}
+
+type memTokens struct {
+	mu      sync.Mutex
+	session oauthSession
+	saves   int
+	clears  int
+}
+
+func (m *memTokens) Get(context.Context, uuid.UUID) (oauthSession, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.session, nil
+}
+
+func (m *memTokens) Save(_ context.Context, _ uuid.UUID, session oauthSession) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.session = session
+	m.saves++
+	return nil
+}
+
+func (m *memTokens) Clear(context.Context, uuid.UUID) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.session = oauthSession{}
+	m.clears++
+	return nil
+}
+
+type fakeIdentity struct {
+	mu             sync.Mutex
+	createCalls    int
+	requestCalls   int
+	refreshCalls   int
+	requestStatus  int
+	exchangeStatus int
+	refreshStatus  int
+	exchange       oauth.TokenPair
+	refresh        oauth.TokenPair
+	lastEmail      string
+	lastClient     string
+	lastSecret     string
+	lastCode       string
+}
+
+func (f *fakeIdentity) CreateInstallation(context.Context) (oauth.InstallationClient, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.createCalls++
+	return oauth.InstallationClient{UUID: "issued-client", Secret: "issued-secret"}, nil
+}
+
+func (f *fakeIdentity) RequestEmailCode(_ context.Context, email, clientUUID, clientSecret string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.requestCalls++
+	f.lastEmail = email
+	f.lastClient = clientUUID
+	f.lastSecret = clientSecret
+	if f.requestStatus != 0 {
+		return &oauth.StatusError{Status: f.requestStatus}
+	}
+	return nil
+}
+
+func (f *fakeIdentity) ExchangeEmailCode(_ context.Context, _, code, _, _ string) (oauth.TokenPair, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastCode = code
+	if f.exchangeStatus != 0 {
+		return oauth.TokenPair{}, &oauth.StatusError{Status: f.exchangeStatus}
+	}
+	return f.exchange, nil
+}
+
+func (f *fakeIdentity) Refresh(context.Context, string) (oauth.TokenPair, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refreshCalls++
+	if f.refreshStatus != 0 {
+		return oauth.TokenPair{}, &oauth.StatusError{Status: f.refreshStatus}
+	}
+	return f.refresh, nil
+}
+
+type recordingAdmin struct {
+	mu         sync.Mutex
+	tokens     []string
+	ownerCalls int
+	balance    decimal.Decimal
+	unauth     bool
+}
+
+func (a *recordingAdmin) record(token string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.tokens = append(a.tokens, token)
+	a.ownerCalls++
+}
+
+func (a *recordingAdmin) GetAuthCode(context.Context, admin_requests.InitAuthRequest) (*admin_responses.InitAuthResponse, error) {
+	return &admin_responses.InitAuthResponse{}, nil
+}
+
+func (a *recordingAdmin) GetOwnerData(_ context.Context, token string) (*admin_responses.OwnerDataResponse, error) {
+	a.record(token)
+	if a.unauth {
+		return nil, admin_gateway.ErrUnauthenticated
+	}
+	return &admin_responses.OwnerDataResponse{Balance: a.balance}, nil
+}
+
+func (a *recordingAdmin) InitOwnerTg(_ context.Context, token string) (*admin_responses.InitOwnerTgResponse, error) {
+	a.record(token)
+	return &admin_responses.InitOwnerTgResponse{Link: "https://t.me/example"}, nil
+}
+
+func (a *recordingAdmin) ConfirmUnlinkTg(context.Context, string, string) error { return nil }
+
+func (a *recordingAdmin) UnlinkOwnerTg(context.Context, uuid.UUID, string) error { return nil }
+
+type mapSettings struct {
+	values map[string]string
+}
+
+func (m mapSettings) GetRootSetting(_ context.Context, name string) (*models.Setting, error) {
+	value, ok := m.values[name]
+	if !ok {
+		return nil, pgx.ErrNoRows
+	}
+	return &models.Setting{Name: name, Value: value}, nil
+}
+
+func (mapSettings) SetRootSetting(context.Context, string, string) (*models.Setting, error) {
+	return &models.Setting{}, nil
+}
+func (mapSettings) GetRootSettings(context.Context) ([]*models.Setting, error) { return nil, nil }
+func (mapSettings) GetRootSettingsByNames(context.Context, []string) ([]*models.Setting, error) {
+	return nil, nil
+}
+func (mapSettings) GetRootSettingsList(context.Context) ([]setting.Dto, error) { return nil, nil }
+func (mapSettings) RemoveRootSetting(context.Context, string) error            { return nil }
+func (mapSettings) GetMailerSettings(context.Context) (*settings.MailerSettings, error) {
+	return &settings.MailerSettings{}, nil
+}
+
+func (mapSettings) GetModelSetting(context.Context, string, setting.IModelSetting) (*models.Setting, error) {
+	return &models.Setting{}, nil
+}
+
+func (mapSettings) SetModelSetting(context.Context, setting.UpdateDTO, ...repos.Option) error {
+	return nil
+}
+
+func (mapSettings) GetAvailableModelSettings(context.Context, setting.IModelSetting) ([]setting.Dto, error) {
+	return nil, nil
+}
+func (mapSettings) RemoveSetting(context.Context, *models.User, string) error { return nil }
+func (mapSettings) GetStoreModelSetting(context.Context, string, setting.IModelSetting) (*models.Setting, error) {
+	return &models.Setting{}, nil
+}
+
+func (mapSettings) SetStoreModelSetting(context.Context, setting.UpdateDTO, ...repos.Option) error {
+	return nil
+}
+
+func (mapSettings) GetAvailableStoreModelSettings(context.Context, setting.IModelSetting) ([]setting.Dto, error) {
+	return nil, nil
+}
+func (mapSettings) RemoveStoreModelSetting(context.Context, *models.Store, string) error { return nil }
+func (mapSettings) Is2faRequired(string) bool                                            { return false }
+
+var _ setting.ISettingService = mapSettings{}

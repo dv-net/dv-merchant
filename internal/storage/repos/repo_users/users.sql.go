@@ -37,7 +37,7 @@ SET password=$1,
     password_changed_at=now(),
     updated_at=now()
 WHERE id = $2
-RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at
+RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at, oauth_access_token, oauth_refresh_token, oauth_access_expires_at
 `
 
 type ChangePasswordParams struct {
@@ -67,8 +67,25 @@ func (q *Queries) ChangePassword(ctx context.Context, arg ChangePasswordParams) 
 		&i.DvnetToken,
 		&i.TwoFaResetExpiresAt,
 		&i.PasswordChangedAt,
+		&i.OauthAccessToken,
+		&i.OauthRefreshToken,
+		&i.OauthAccessExpiresAt,
 	)
 	return &i, err
+}
+
+const clearOAuthTokens = `-- name: ClearOAuthTokens :exec
+UPDATE users
+SET oauth_access_token = NULL,
+    oauth_refresh_token = NULL,
+    oauth_access_expires_at = NULL,
+    updated_at = now()
+WHERE id = $1
+`
+
+func (q *Queries) ClearOAuthTokens(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, clearOAuthTokens, id)
+	return err
 }
 
 const clearTwoFactorResetExpiresAt = `-- name: ClearTwoFactorResetExpiresAt :exec
@@ -120,7 +137,7 @@ func (q *Queries) GetActiveProcessingOwnersWithTronDelegate(ctx context.Context,
 }
 
 const getAllWithExchangeEnabled = `-- name: GetAllWithExchangeEnabled :many
-SELECT id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at
+SELECT id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at, oauth_access_token, oauth_refresh_token, oauth_access_expires_at
 FROM users
 WHERE exchange_slug IS NOT NULL
 `
@@ -153,6 +170,9 @@ func (q *Queries) GetAllWithExchangeEnabled(ctx context.Context) ([]*models.User
 			&i.DvnetToken,
 			&i.TwoFaResetExpiresAt,
 			&i.PasswordChangedAt,
+			&i.OauthAccessToken,
+			&i.OauthRefreshToken,
+			&i.OauthAccessExpiresAt,
 		); err != nil {
 			return nil, err
 		}
@@ -165,7 +185,7 @@ func (q *Queries) GetAllWithExchangeEnabled(ctx context.Context) ([]*models.User
 }
 
 const getByEmail = `-- name: GetByEmail :one
-SELECT id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at
+SELECT id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at, oauth_access_token, oauth_refresh_token, oauth_access_expires_at
 FROM users
 WHERE email = $1
 LIMIT 1
@@ -193,12 +213,15 @@ func (q *Queries) GetByEmail(ctx context.Context, email string) (*models.User, e
 		&i.DvnetToken,
 		&i.TwoFaResetExpiresAt,
 		&i.PasswordChangedAt,
+		&i.OauthAccessToken,
+		&i.OauthRefreshToken,
+		&i.OauthAccessExpiresAt,
 	)
 	return &i, err
 }
 
 const getByID = `-- name: GetByID :one
-SELECT id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at
+SELECT id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at, oauth_access_token, oauth_refresh_token, oauth_access_expires_at
 FROM users
 WHERE id = $1
 LIMIT 1
@@ -226,12 +249,34 @@ func (q *Queries) GetByID(ctx context.Context, id uuid.UUID) (*models.User, erro
 		&i.DvnetToken,
 		&i.TwoFaResetExpiresAt,
 		&i.PasswordChangedAt,
+		&i.OauthAccessToken,
+		&i.OauthRefreshToken,
+		&i.OauthAccessExpiresAt,
 	)
 	return &i, err
 }
 
+const getOAuthTokens = `-- name: GetOAuthTokens :one
+SELECT oauth_access_token, oauth_refresh_token, oauth_access_expires_at
+FROM users
+WHERE id = $1
+`
+
+type GetOAuthTokensRow struct {
+	OauthAccessToken     pgtype.Text      `db:"oauth_access_token" json:"oauth_access_token"`
+	OauthRefreshToken    pgtype.Text      `db:"oauth_refresh_token" json:"oauth_refresh_token"`
+	OauthAccessExpiresAt pgtype.Timestamp `db:"oauth_access_expires_at" json:"oauth_access_expires_at"`
+}
+
+func (q *Queries) GetOAuthTokens(ctx context.Context, id uuid.UUID) (*GetOAuthTokensRow, error) {
+	row := q.db.QueryRow(ctx, getOAuthTokens, id)
+	var i GetOAuthTokensRow
+	err := row.Scan(&i.OauthAccessToken, &i.OauthRefreshToken, &i.OauthAccessExpiresAt)
+	return &i, err
+}
+
 const getUnverifed = `-- name: GetUnverifed :many
-SELECT id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at
+SELECT id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at, oauth_access_token, oauth_refresh_token, oauth_access_expires_at
 FROM users
 WHERE email_verified_at IS NULL
   AND created_at < NOW() - INTERVAL '30 day'
@@ -265,6 +310,9 @@ func (q *Queries) GetUnverifed(ctx context.Context) ([]*models.User, error) {
 			&i.DvnetToken,
 			&i.TwoFaResetExpiresAt,
 			&i.PasswordChangedAt,
+			&i.OauthAccessToken,
+			&i.OauthRefreshToken,
+			&i.OauthAccessExpiresAt,
 		); err != nil {
 			return nil, err
 		}
@@ -274,6 +322,33 @@ func (q *Queries) GetUnverifed(ctx context.Context) ([]*models.User, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const saveOAuthTokens = `-- name: SaveOAuthTokens :exec
+UPDATE users
+SET oauth_access_token = $2,
+    oauth_refresh_token = $3,
+    oauth_access_expires_at = $4,
+    dvnet_token = NULL,
+    updated_at = now()
+WHERE id = $1
+`
+
+type SaveOAuthTokensParams struct {
+	ID                   uuid.UUID        `db:"id" json:"id"`
+	OauthAccessToken     pgtype.Text      `db:"oauth_access_token" json:"oauth_access_token"`
+	OauthRefreshToken    pgtype.Text      `db:"oauth_refresh_token" json:"oauth_refresh_token"`
+	OauthAccessExpiresAt pgtype.Timestamp `db:"oauth_access_expires_at" json:"oauth_access_expires_at"`
+}
+
+func (q *Queries) SaveOAuthTokens(ctx context.Context, arg SaveOAuthTokensParams) error {
+	_, err := q.db.Exec(ctx, saveOAuthTokens,
+		arg.ID,
+		arg.OauthAccessToken,
+		arg.OauthRefreshToken,
+		arg.OauthAccessExpiresAt,
+	)
+	return err
 }
 
 const setEmail = `-- name: SetEmail :exec
@@ -298,7 +373,7 @@ UPDATE users
 SET banned=$1,
     updated_at=now()
 WHERE id = $2
-RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at
+RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at, oauth_access_token, oauth_refresh_token, oauth_access_expires_at
 `
 
 type UpdateBannedParams struct {
@@ -328,6 +403,9 @@ func (q *Queries) UpdateBanned(ctx context.Context, arg UpdateBannedParams) (*mo
 		&i.DvnetToken,
 		&i.TwoFaResetExpiresAt,
 		&i.PasswordChangedAt,
+		&i.OauthAccessToken,
+		&i.OauthRefreshToken,
+		&i.OauthAccessExpiresAt,
 	)
 	return &i, err
 }
@@ -353,7 +431,7 @@ UPDATE users
 SET email_verified_at=now(),
     updated_at=now()
 WHERE id = $1
-RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at
+RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at, oauth_access_token, oauth_refresh_token, oauth_access_expires_at
 `
 
 func (q *Queries) UpdateEmailVerifiedAt(ctx context.Context, id uuid.UUID) (*models.User, error) {
@@ -378,6 +456,9 @@ func (q *Queries) UpdateEmailVerifiedAt(ctx context.Context, id uuid.UUID) (*mod
 		&i.DvnetToken,
 		&i.TwoFaResetExpiresAt,
 		&i.PasswordChangedAt,
+		&i.OauthAccessToken,
+		&i.OauthRefreshToken,
+		&i.OauthAccessExpiresAt,
 	)
 	return &i, err
 }
@@ -387,7 +468,7 @@ UPDATE users
 SET exchange_slug=$1,
     updated_at=now()
 WHERE id = $2
-RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at
+RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at, oauth_access_token, oauth_refresh_token, oauth_access_expires_at
 `
 
 type UpdateExchangeParams struct {
@@ -417,6 +498,9 @@ func (q *Queries) UpdateExchange(ctx context.Context, arg UpdateExchangeParams) 
 		&i.DvnetToken,
 		&i.TwoFaResetExpiresAt,
 		&i.PasswordChangedAt,
+		&i.OauthAccessToken,
+		&i.OauthRefreshToken,
+		&i.OauthAccessExpiresAt,
 	)
 	return &i, err
 }
@@ -426,7 +510,7 @@ UPDATE users
 SET processing_owner_id=$1,
     updated_at=now()
 WHERE id = $2
-RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at
+RETURNING id, email, email_verified_at, password, remember_token, processing_owner_id, location, language, rate_source, created_at, updated_at, deleted_at, banned, exchange_slug, rate_scale, dvnet_token, two_fa_reset_expires_at, password_changed_at, oauth_access_token, oauth_refresh_token, oauth_access_expires_at
 `
 
 type UpdateProcessingOwnerIdParams struct {
@@ -456,6 +540,9 @@ func (q *Queries) UpdateProcessingOwnerId(ctx context.Context, arg UpdateProcess
 		&i.DvnetToken,
 		&i.TwoFaResetExpiresAt,
 		&i.PasswordChangedAt,
+		&i.OauthAccessToken,
+		&i.OauthRefreshToken,
+		&i.OauthAccessExpiresAt,
 	)
 	return &i, err
 }

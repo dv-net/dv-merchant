@@ -1,9 +1,12 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 
+	"github.com/dv-net/dv-merchant/internal/delivery/http/request/console_request"
 	"github.com/dv-net/dv-merchant/internal/delivery/http/responses/dvadmin_response"
+	"github.com/dv-net/dv-merchant/internal/service/user"
 	"github.com/dv-net/dv-merchant/internal/tools/apierror"
 	"github.com/dv-net/dv-merchant/internal/tools/converters"
 	"github.com/dv-net/dv-merchant/internal/tools/response"
@@ -57,8 +60,77 @@ func (h *Handler) getAuthLink(c fiber.Ctx) error {
 	return c.JSON(dvadmin_response.AuthLinkResponse{Link: link})
 }
 
+// requestCloudEmailCode asks the identity service to send a sign-in code.
+//
+//	@Summary		Request a cloud account code
+//	@Description	Sends a one-time code to the email of the cloud account
+//	@Tags			DVnet
+//	@Accept			json
+//	@Produce		json
+//	@Param			request	body		console_request.CloudEmailCodeRequest	true	"Email"
+//	@Success		200		{object}	response.Result[string]
+//	@Failure		400		{object}	apierror.Errors
+//	@Router			/v1/dv-admin/console/cloud-account/request-code [post]
+func (h *Handler) requestCloudEmailCode(c fiber.Ctx) error {
+	user, err := loadAuthUser(c)
+	if err != nil {
+		return err
+	}
+
+	req := &console_request.CloudEmailCodeRequest{}
+	if err = c.Bind().Body(req); err != nil {
+		return apierror.New().AddError(errors.New("invalid request")).SetHttpCode(http.StatusBadRequest)
+	}
+
+	if err = h.services.UserService.RequestCloudEmailCode(c.Context(), user, req.Email); err != nil {
+		return cloudAccountError(err)
+	}
+	return c.JSON(response.OkByMessage("ok"))
+}
+
+// confirmCloudEmailCode stores a cloud session for the local user.
+//
+//	@Summary		Confirm a cloud account code
+//	@Description	Exchanges the email code and links the cloud account. Tokens are not returned
+//	@Tags			DVnet
+//	@Accept			json
+//	@Produce		json
+//	@Param			request	body		console_request.CloudEmailCodeConfirmRequest	true	"Email and code"
+//	@Success		200		{object}	response.Result[string]
+//	@Failure		400		{object}	apierror.Errors
+//	@Failure		422		{object}	apierror.Errors
+//	@Router			/v1/dv-admin/console/cloud-account/confirm [post]
+func (h *Handler) confirmCloudEmailCode(c fiber.Ctx) error {
+	user, err := loadAuthUser(c)
+	if err != nil {
+		return err
+	}
+
+	req := &console_request.CloudEmailCodeConfirmRequest{}
+	if err = c.Bind().Body(req); err != nil {
+		return apierror.New().AddError(errors.New("invalid request")).SetHttpCode(http.StatusBadRequest)
+	}
+
+	if err = h.services.UserService.ConfirmCloudEmailCode(c.Context(), user, req.Email, req.Code); err != nil {
+		return cloudAccountError(err)
+	}
+	return c.JSON(response.OkByMessage("ok"))
+}
+
+func cloudAccountError(err error) error {
+	if errors.Is(err, user.ErrInvalidCloudCode) {
+		return apierror.New().AddError(err).SetHttpCode(http.StatusUnprocessableEntity)
+	}
+	if errors.Is(err, user.ErrInvalidCloudEmail) || errors.Is(err, user.ErrCloudUnavailable) || errors.Is(err, user.ErrCloudNotLinked) {
+		return apierror.New().AddError(err).SetHttpCode(http.StatusBadRequest)
+	}
+	return apierror.New().AddError(errors.New("cloud account is unavailable")).SetHttpCode(http.StatusBadRequest)
+}
+
 func (h *Handler) initConsoleRoutes(v3 fiber.Router) {
 	public := v3.Group("/console")
 	public.Get("/owner-data", h.getDvnetOwnerData)
 	public.Get("/auth-link", h.getAuthLink)
+	public.Post("/cloud-account/request-code", h.requestCloudEmailCode)
+	public.Post("/cloud-account/confirm", h.confirmCloudEmailCode)
 }

@@ -35,6 +35,11 @@ type (
 		Turnstile           Turnstile           `yaml:"turnstile"`
 		AML                 AML                 `yaml:"aml"`
 		Auth                Auth                `yaml:"auth"`
+		Oauth               OAuthConfig         `yaml:"oauth"`
+	}
+
+	OAuthConfig struct {
+		BaseURL string `yaml:"base_url" default:"https://gw.dv.net/id" usage:"identity service base URL used to link a cloud account"`
 	}
 
 	Auth struct {

@@ -13,50 +13,33 @@ type TelegramAccount interface {
 }
 
 func (s *Service) InitTgInUnlink(ctx context.Context, user *models.User) error {
-	ctx, err := s.prepareDvNetContext(ctx)
+	ctx, token, err := s.cloudBearer(ctx, user)
 	if err != nil {
 		return err
 	}
-
-	if err = s.ensureDVAuthDataValid(user); err != nil {
-		return err
+	if !user.ProcessingOwnerID.Valid {
+		return ErrOwnerIDIsNotSet
 	}
 
-	if err = s.dvAuth.UnlinkOwnerTg(ctx, user.ProcessingOwnerID.UUID, user.DvnetToken.String); err != nil {
-		return err
-	}
-
-	return nil
+	return s.dvAuth.UnlinkOwnerTg(ctx, user.ProcessingOwnerID.UUID, token)
 }
 
 func (s *Service) ConfirmTgUnlink(ctx context.Context, user *models.User, otp string) error {
-	ctx, err := s.prepareDvNetContext(ctx)
+	ctx, token, err := s.cloudBearer(ctx, user)
 	if err != nil {
 		return err
 	}
 
-	if err = s.ensureDVAuthDataValid(user); err != nil {
-		return err
-	}
-
-	if err = s.dvAuth.ConfirmUnlinkTg(ctx, otp, user.DvnetToken.String); err != nil {
-		return err
-	}
-
-	return nil
+	return s.dvAuth.ConfirmUnlinkTg(ctx, otp, token)
 }
 
 func (s *Service) GenerateTgLink(ctx context.Context, user *models.User) (string, error) {
-	ctx, err := s.prepareDvNetContext(ctx)
+	ctx, token, err := s.cloudBearer(ctx, user)
 	if err != nil {
 		return "", err
 	}
 
-	if err = s.ensureDVAuthDataValid(user); err != nil {
-		return "", err
-	}
-
-	res, err := s.dvAuth.InitOwnerTg(ctx, user.DvnetToken.String)
+	res, err := s.dvAuth.InitOwnerTg(ctx, token)
 	if err != nil {
 		return "", err
 	}

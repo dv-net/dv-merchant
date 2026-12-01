@@ -198,7 +198,7 @@ func (q *Queries) GetPrefetchHistoryByUserID(ctx context.Context, arg GetPrefetc
 }
 
 const getQueuedWithdrawalsWithCurrencyAndUser = `-- name: GetQueuedWithdrawalsWithCurrencyAndUser :many
-SELECT wfpw.id, wfpw.currency_id, wfpw.store_id, wfpw.transfer_id, wfpw.address_from, wfpw.address_to, wfpw.amount, wfpw.amount_usd, wfpw.created_at, wfpw.updated_at, wfpw.request_id, wfpw.blocked_by_processing_error, u.id, u.email, u.email_verified_at, u.password, u.remember_token, u.processing_owner_id, u.location, u.language, u.rate_source, u.created_at, u.updated_at, u.deleted_at, u.banned, u.exchange_slug, u.rate_scale, u.dvnet_token, u.two_fa_reset_expires_at, u.password_changed_at, c.id, c.code, c.name, c.precision, c.is_fiat, c.blockchain, c.contract_address, c.withdrawal_min_balance, c.has_balance, c.status, c.sort_order, c.min_confirmation, c.created_at, c.updated_at, c.is_stablecoin, c.currency_label, c.token_label, c.is_native, c.is_new_store_default
+SELECT wfpw.id, wfpw.currency_id, wfpw.store_id, wfpw.transfer_id, wfpw.address_from, wfpw.address_to, wfpw.amount, wfpw.amount_usd, wfpw.created_at, wfpw.updated_at, wfpw.request_id, wfpw.blocked_by_processing_error, u.id, u.email, u.email_verified_at, u.password, u.remember_token, u.processing_owner_id, u.location, u.language, u.rate_source, u.created_at, u.updated_at, u.deleted_at, u.banned, u.exchange_slug, u.rate_scale, u.dvnet_token, u.two_fa_reset_expires_at, u.password_changed_at, u.oauth_access_token, u.oauth_refresh_token, u.oauth_access_expires_at, c.id, c.code, c.name, c.precision, c.is_fiat, c.blockchain, c.contract_address, c.withdrawal_min_balance, c.has_balance, c.status, c.sort_order, c.min_confirmation, c.created_at, c.updated_at, c.is_stablecoin, c.currency_label, c.token_label, c.is_native, c.is_new_store_default
 FROM withdrawal_from_processing_wallets wfpw
          INNER JOIN currencies c on c.id = wfpw.currency_id
          INNER JOIN stores s on s.id = wfpw.store_id
@@ -252,6 +252,9 @@ func (q *Queries) GetQueuedWithdrawalsWithCurrencyAndUser(ctx context.Context) (
 			&i.User.DvnetToken,
 			&i.User.TwoFaResetExpiresAt,
 			&i.User.PasswordChangedAt,
+			&i.User.OauthAccessToken,
+			&i.User.OauthRefreshToken,
+			&i.User.OauthAccessExpiresAt,
 			&i.Currency.ID,
 			&i.Currency.Code,
 			&i.Currency.Name,

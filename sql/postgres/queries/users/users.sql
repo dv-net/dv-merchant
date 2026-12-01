@@ -102,3 +102,25 @@ UPDATE users
 SET two_fa_reset_expires_at = NULL,
     updated_at = now()
 WHERE id = $1;
+
+-- name: GetOAuthTokens :one
+SELECT oauth_access_token, oauth_refresh_token, oauth_access_expires_at
+FROM users
+WHERE id = $1;
+
+-- name: SaveOAuthTokens :exec
+UPDATE users
+SET oauth_access_token = $2,
+    oauth_refresh_token = $3,
+    oauth_access_expires_at = $4,
+    dvnet_token = NULL,
+    updated_at = now()
+WHERE id = $1;
+
+-- name: ClearOAuthTokens :exec
+UPDATE users
+SET oauth_access_token = NULL,
+    oauth_refresh_token = NULL,
+    oauth_access_expires_at = NULL,
+    updated_at = now()
+WHERE id = $1;
