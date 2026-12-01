@@ -118,13 +118,18 @@ func (h *Handler) confirmCloudEmailCode(c fiber.Ctx) error {
 }
 
 func cloudAccountError(err error) error {
-	if errors.Is(err, user.ErrInvalidCloudCode) {
-		return apierror.New().AddError(err).SetHttpCode(http.StatusUnprocessableEntity)
+	switch {
+	case errors.Is(err, user.ErrInvalidCloudCode):
+		return apierror.New().AddError(user.ErrInvalidCloudCode).SetHttpCode(http.StatusUnprocessableEntity)
+	case errors.Is(err, user.ErrInvalidCloudEmail):
+		return apierror.New().AddError(user.ErrInvalidCloudEmail).SetHttpCode(http.StatusBadRequest)
+	case errors.Is(err, user.ErrCloudUnavailable):
+		return apierror.New().AddError(user.ErrCloudUnavailable).SetHttpCode(http.StatusBadRequest)
+	case errors.Is(err, user.ErrCloudNotLinked):
+		return apierror.New().AddError(user.ErrCloudNotLinked).SetHttpCode(http.StatusBadRequest)
+	default:
+		return apierror.New().AddError(errors.New("cloud account is unavailable")).SetHttpCode(http.StatusBadRequest)
 	}
-	if errors.Is(err, user.ErrInvalidCloudEmail) || errors.Is(err, user.ErrCloudUnavailable) || errors.Is(err, user.ErrCloudNotLinked) {
-		return apierror.New().AddError(err).SetHttpCode(http.StatusBadRequest)
-	}
-	return apierror.New().AddError(errors.New("cloud account is unavailable")).SetHttpCode(http.StatusBadRequest)
 }
 
 func (h *Handler) initConsoleRoutes(v3 fiber.Router) {

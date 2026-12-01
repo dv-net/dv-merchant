@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/mail"
@@ -19,6 +18,7 @@ import (
 	"github.com/dv-net/dv-merchant/internal/storage/repos/repo_users"
 	"github.com/dv-net/dv-merchant/pkg/oauth"
 	"github.com/dv-net/dv-merchant/pkg/pgtypeutils"
+	"github.com/goccy/go-json"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -30,6 +30,8 @@ const (
 	installationClientLockKey int64 = 0x4F41555448434C31
 	accessRefreshSkew               = 30 * time.Second
 	fallbackAccessTTL               = 6 * time.Minute
+	// advisoryLockWait bounds only the wait for pg_advisory_lock.
+	advisoryLockWait = 5 * time.Second
 )
 
 type identityAPI interface {
@@ -39,8 +41,17 @@ type identityAPI interface {
 	Refresh(ctx context.Context, refreshToken string) (oauth.TokenPair, error)
 }
 
+// lockedDB is the one pool connection that holds the session advisory lock.
+// SQL inside the lock must use this connection and no other.
+type lockedDB interface {
+	repo_settings.DBTX
+	repos.DBTx
+}
+
+var _ lockedDB = (*pgxpool.Conn)(nil)
+
 type advisoryLocker interface {
-	WithLock(ctx context.Context, key int64, fn func(context.Context) error) error
+	WithLock(ctx context.Context, key int64, fn func(context.Context, lockedDB) error) error
 }
 
 type installState int
@@ -52,8 +63,8 @@ const (
 )
 
 type installationStore interface {
-	Load(ctx context.Context) (clientUUID, clientSecret string, state installState, err error)
-	Save(ctx context.Context, clientUUID, clientSecret string) error
+	Load(ctx context.Context, conn lockedDB) (clientUUID, clientSecret string, state installState, err error)
+	Save(ctx context.Context, conn lockedDB, clientUUID, clientSecret string) error
 }
 
 type oauthSession struct {
@@ -63,9 +74,9 @@ type oauthSession struct {
 }
 
 type oauthTokenStore interface {
-	Get(ctx context.Context, userID uuid.UUID) (oauthSession, error)
-	Save(ctx context.Context, userID uuid.UUID, session oauthSession) error
-	Clear(ctx context.Context, userID uuid.UUID) error
+	Get(ctx context.Context, conn lockedDB, userID uuid.UUID) (oauthSession, error)
+	Save(ctx context.Context, conn lockedDB, userID uuid.UUID, session oauthSession) error
+	Clear(ctx context.Context, conn lockedDB, userID uuid.UUID) error
 }
 
 var _ identityAPI = (*oauth.Client)(nil)
@@ -132,7 +143,8 @@ func (s *Service) ConfirmCloudEmailCode(ctx context.Context, user *models.User, 
 	if exp, ok := jwtExpiry(pair.AccessToken); ok {
 		expires = exp
 	}
-	if err = s.tokens.Save(ctx, user.ID, oauthSession{
+	// Confirm is not under the advisory lock, so this write uses the pool.
+	if err = s.tokens.Save(ctx, nil, user.ID, oauthSession{
 		Access:    pair.AccessToken,
 		Refresh:   pair.RefreshToken,
 		ExpiresAt: expires,
@@ -159,7 +171,7 @@ func (s *Service) cloudBearer(ctx context.Context, user *models.User) (context.C
 }
 
 func (s *Service) cloudAccess(ctx context.Context, userID uuid.UUID) (string, error) {
-	session, err := s.tokens.Get(ctx, userID)
+	session, err := s.tokens.Get(ctx, nil, userID)
 	if err != nil {
 		s.logCloud("load cloud session", err)
 		return "", ErrCloudUnavailable
@@ -172,8 +184,8 @@ func (s *Service) cloudAccess(ctx context.Context, userID uuid.UUID) (string, er
 	}
 
 	var token string
-	err = s.locked(ctx, userRefreshLockKey(userID), func(ctx context.Context) error {
-		session, err := s.tokens.Get(ctx, userID)
+	err = s.locked(ctx, userRefreshLockKey(userID), func(ctx context.Context, conn lockedDB) error {
+		session, err := s.tokens.Get(ctx, conn, userID)
 		if err != nil {
 			s.logCloud("load cloud session", err)
 			return ErrCloudUnavailable
@@ -190,7 +202,7 @@ func (s *Service) cloudAccess(ctx context.Context, userID uuid.UUID) (string, er
 		if err != nil {
 			var status *oauth.StatusError
 			if errors.As(err, &status) && status.Status == http.StatusUnauthorized {
-				if clearErr := s.tokens.Clear(ctx, userID); clearErr != nil {
+				if clearErr := s.tokens.Clear(ctx, conn, userID); clearErr != nil {
 					s.logCloud("clear cloud session", clearErr)
 				}
 				return ErrCloudNotLinked
@@ -203,7 +215,7 @@ func (s *Service) cloudAccess(ctx context.Context, userID uuid.UUID) (string, er
 		if exp, ok := jwtExpiry(pair.AccessToken); ok {
 			expires = exp
 		}
-		if err = s.tokens.Save(ctx, userID, oauthSession{
+		if err = s.tokens.Save(ctx, conn, userID, oauthSession{
 			Access:    pair.AccessToken,
 			Refresh:   pair.RefreshToken,
 			ExpiresAt: expires,
@@ -221,7 +233,7 @@ func (s *Service) cloudAccess(ctx context.Context, userID uuid.UUID) (string, er
 }
 
 func (s *Service) ensureInstallation(ctx context.Context) (string, string, error) {
-	clientUUID, secret, state, err := s.install.Load(ctx)
+	clientUUID, secret, state, err := s.install.Load(ctx, nil)
 	if err != nil {
 		s.logCloud("load installation client", err)
 		return "", "", ErrCloudUnavailable
@@ -234,8 +246,9 @@ func (s *Service) ensureInstallation(ctx context.Context) (string, string, error
 	}
 
 	var outUUID, outSecret string
-	err = s.locked(ctx, installationClientLockKey, func(ctx context.Context) error {
-		clientUUID, secret, state, err := s.install.Load(ctx)
+	var saved bool
+	err = s.locked(ctx, installationClientLockKey, func(ctx context.Context, conn lockedDB) error {
+		clientUUID, secret, state, err := s.install.Load(ctx, conn)
 		if err != nil {
 			s.logCloud("load installation client", err)
 			return ErrCloudUnavailable
@@ -253,20 +266,36 @@ func (s *Service) ensureInstallation(ctx context.Context) (string, string, error
 			s.logCloud("create installation client", err)
 			return ErrCloudUnavailable
 		}
-		if err = s.install.Save(ctx, created.UUID, created.Secret); err != nil {
+		if err = s.install.Save(ctx, conn, created.UUID, created.Secret); err != nil {
 			s.logCloud("installation client issued but not stored", redactSecret(err, created.Secret))
 			return ErrCloudUnavailable
 		}
 		outUUID, outSecret = created.UUID, created.Secret
+		saved = true
 		return nil
 	})
 	if err != nil {
 		return "", "", err
 	}
+	if saved {
+		s.cacheInstallation(ctx, outUUID, outSecret)
+	}
 	return outUUID, outSecret, nil
 }
 
-func (s *Service) locked(ctx context.Context, key int64, fn func(context.Context) error) error {
+func (s *Service) cacheInstallation(ctx context.Context, clientUUID, clientSecret string) {
+	if s.settingsService == nil {
+		return
+	}
+	if _, err := s.settingsService.SetRootSetting(ctx, setting.OAuthClientUUID, clientUUID); err != nil {
+		s.logCloud("cloud client stored but not cached", redactSecret(err, clientSecret))
+	}
+	if _, err := s.settingsService.SetRootSetting(ctx, setting.OAuthClientSecret, clientSecret); err != nil {
+		s.logCloud("cloud client stored but not cached", redactSecret(err, clientSecret))
+	}
+}
+
+func (s *Service) locked(ctx context.Context, key int64, fn func(context.Context, lockedDB) error) error {
 	if s.locks == nil {
 		s.logCloud("cloud account lock", errors.New("lock is not configured"))
 		return ErrCloudUnavailable
@@ -360,9 +389,12 @@ type pgAdvisoryLocker struct {
 	pool *pgxpool.Pool
 }
 
-func (l pgAdvisoryLocker) WithLock(ctx context.Context, key int64, fn func(context.Context) error) error {
+func (l pgAdvisoryLocker) WithLock(ctx context.Context, key int64, fn func(context.Context, lockedDB) error) error {
 	if l.pool == nil {
 		return errors.New("database pool is not configured")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	conn, err := l.pool.Acquire(ctx)
 	if err != nil {
@@ -370,9 +402,15 @@ func (l pgAdvisoryLocker) WithLock(ctx context.Context, key int64, fn func(conte
 	}
 	defer conn.Release()
 
-	if _, err = conn.Exec(ctx, "SELECT pg_advisory_lock($1)", key); err != nil {
+	// Bound only the lock wait. The callback keeps the caller's context so an
+	// identity HTTP call is not cut short by this timeout.
+	waitCtx, cancel := context.WithTimeout(ctx, advisoryLockWait)
+	defer cancel()
+	if _, err = conn.Exec(waitCtx, "SELECT pg_advisory_lock($1)", key); err != nil {
 		return err
 	}
+	cancel()
+
 	// The caller context may already be cancelled; the session lock still has to be released.
 	unlockCtx := context.WithoutCancel(ctx)
 	defer func() {
@@ -381,27 +419,36 @@ func (l pgAdvisoryLocker) WithLock(ctx context.Context, key int64, fn func(conte
 			_ = conn.Conn().Close(unlockCtx)
 		}
 	}()
-	return fn(ctx)
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	return fn(ctx, conn)
 }
 
 type serviceInstallation struct {
 	svc *Service
 }
 
-func (a serviceInstallation) Load(ctx context.Context) (string, string, installState, error) {
-	clientUUID, uuidRow, err := a.one(ctx, setting.OAuthClientUUID)
+func (a serviceInstallation) Load(ctx context.Context, conn lockedDB) (string, string, installState, error) {
+	clientUUID, uuidRow, err := a.one(ctx, conn, setting.OAuthClientUUID)
 	if err != nil {
 		return "", "", installMissing, err
 	}
-	clientSecret, secretRow, err := a.one(ctx, setting.OAuthClientSecret)
+	clientSecret, secretRow, err := a.one(ctx, conn, setting.OAuthClientSecret)
 	if err != nil {
 		return "", "", installMissing, err
 	}
 	return clientUUID, clientSecret, classifyInstall(clientUUID, clientSecret, uuidRow, secretRow), nil
 }
 
-func (a serviceInstallation) one(ctx context.Context, name string) (string, bool, error) {
-	row, err := a.svc.settingsService.GetRootSetting(ctx, name)
+func (a serviceInstallation) one(ctx context.Context, conn lockedDB, name string) (string, bool, error) {
+	var row *models.Setting
+	var err error
+	if conn != nil {
+		row, err = repo_settings.New(conn).GetByName(ctx, name)
+	} else {
+		row, err = a.svc.settingsService.GetRootSetting(ctx, name)
+	}
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", false, nil
@@ -414,9 +461,12 @@ func (a serviceInstallation) one(ctx context.Context, name string) (string, bool
 	return row.Value, true, nil
 }
 
-func (a serviceInstallation) Save(ctx context.Context, clientUUID, clientSecret string) error {
-	err := repos.BeginTxFunc(ctx, a.svc.storage.PSQLConn(), pgx.TxOptions{}, func(tx pgx.Tx) error {
-		store := a.svc.storage.Settings(repos.WithTx(tx))
+func (a serviceInstallation) Save(ctx context.Context, conn lockedDB, clientUUID, clientSecret string) error {
+	if conn == nil {
+		return errors.New("installation client save requires the locked connection")
+	}
+	return repos.BeginTxFunc(ctx, conn, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		store := repo_settings.New(tx)
 		if _, err := store.Create(ctx, repo_settings.CreateParams{
 			Name:      setting.OAuthClientUUID,
 			Value:     clientUUID,
@@ -431,17 +481,6 @@ func (a serviceInstallation) Save(ctx context.Context, clientUUID, clientSecret 
 		})
 		return err
 	})
-	if err != nil {
-		return err
-	}
-
-	if _, err = a.svc.settingsService.SetRootSetting(ctx, setting.OAuthClientUUID, clientUUID); err != nil {
-		a.svc.logCloud("cloud client stored but not cached", redactSecret(err, clientSecret))
-	}
-	if _, err = a.svc.settingsService.SetRootSetting(ctx, setting.OAuthClientSecret, clientSecret); err != nil {
-		a.svc.logCloud("cloud client stored but not cached", redactSecret(err, clientSecret))
-	}
-	return nil
 }
 
 func redactSecret(err error, secret string) error {
@@ -455,8 +494,8 @@ type serviceTokens struct {
 	svc *Service
 }
 
-func (a serviceTokens) Get(ctx context.Context, userID uuid.UUID) (oauthSession, error) {
-	row, err := a.svc.storage.Users().GetOAuthTokens(ctx, userID)
+func (a serviceTokens) Get(ctx context.Context, conn lockedDB, userID uuid.UUID) (oauthSession, error) {
+	row, err := a.querier(conn).GetOAuthTokens(ctx, userID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return oauthSession{}, nil
@@ -476,8 +515,8 @@ func (a serviceTokens) Get(ctx context.Context, userID uuid.UUID) (oauthSession,
 	return session, nil
 }
 
-func (a serviceTokens) Save(ctx context.Context, userID uuid.UUID, session oauthSession) error {
-	return a.svc.storage.Users().SaveOAuthTokens(ctx, repo_users.SaveOAuthTokensParams{
+func (a serviceTokens) Save(ctx context.Context, conn lockedDB, userID uuid.UUID, session oauthSession) error {
+	return a.querier(conn).SaveOAuthTokens(ctx, repo_users.SaveOAuthTokensParams{
 		ID: userID,
 		OauthAccessToken: pgtype.Text{
 			String: session.Access,
@@ -491,6 +530,13 @@ func (a serviceTokens) Save(ctx context.Context, userID uuid.UUID, session oauth
 	})
 }
 
-func (a serviceTokens) Clear(ctx context.Context, userID uuid.UUID) error {
-	return a.svc.storage.Users().ClearOAuthTokens(ctx, userID)
+func (a serviceTokens) Clear(ctx context.Context, conn lockedDB, userID uuid.UUID) error {
+	return a.querier(conn).ClearOAuthTokens(ctx, userID)
+}
+
+func (a serviceTokens) querier(conn lockedDB) repo_users.Querier {
+	if conn != nil {
+		return repo_users.New(conn)
+	}
+	return a.svc.storage.Users()
 }

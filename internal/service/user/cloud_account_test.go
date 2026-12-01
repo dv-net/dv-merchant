@@ -280,10 +280,10 @@ type memLock struct {
 	mu sync.Mutex
 }
 
-func (m *memLock) WithLock(ctx context.Context, _ int64, fn func(context.Context) error) error {
+func (m *memLock) WithLock(ctx context.Context, _ int64, fn func(context.Context, lockedDB) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return fn(ctx)
+	return fn(ctx, nil)
 }
 
 type memInstall struct {
@@ -293,13 +293,13 @@ type memInstall struct {
 	saves              int
 }
 
-func (m *memInstall) Load(context.Context) (string, string, installState, error) {
+func (m *memInstall) Load(context.Context, lockedDB) (string, string, installState, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.uuid, m.secret, classifyInstall(m.uuid, m.secret, m.uuidRow, m.secretRow), nil
 }
 
-func (m *memInstall) Save(_ context.Context, clientUUID, clientSecret string) error {
+func (m *memInstall) Save(_ context.Context, _ lockedDB, clientUUID, clientSecret string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.uuid = clientUUID
@@ -317,13 +317,13 @@ type memTokens struct {
 	clears  int
 }
 
-func (m *memTokens) Get(context.Context, uuid.UUID) (oauthSession, error) {
+func (m *memTokens) Get(context.Context, lockedDB, uuid.UUID) (oauthSession, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.session, nil
 }
 
-func (m *memTokens) Save(_ context.Context, _ uuid.UUID, session oauthSession) error {
+func (m *memTokens) Save(_ context.Context, _ lockedDB, _ uuid.UUID, session oauthSession) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.session = session
@@ -331,7 +331,7 @@ func (m *memTokens) Save(_ context.Context, _ uuid.UUID, session oauthSession) e
 	return nil
 }
 
-func (m *memTokens) Clear(context.Context, uuid.UUID) error {
+func (m *memTokens) Clear(context.Context, lockedDB, uuid.UUID) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.session = oauthSession{}

@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -43,19 +44,30 @@ func TestConfirmCloudAccountResponseOmitsTokens(t *testing.T) {
 }
 
 func TestConfirmCloudAccountInvalidCode(t *testing.T) {
-	app := cloudTestApp(&cloudUserStub{confirmErr: user.ErrInvalidCloudCode})
+	tests := []struct {
+		name string
+		err  error
+	}{
+		{name: "sentinel", err: user.ErrInvalidCloudCode},
+		{name: "wrapped", err: fmt.Errorf("identity service status 422: %w", user.ErrInvalidCloudCode)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := cloudTestApp(&cloudUserStub{confirmErr: tt.err})
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/confirm", strings.NewReader(`{"email":"owner@example.com","code":"000000"}`))
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := app.Test(req)
-	require.NoError(t, err)
-	defer resp.Body.Close()
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/confirm", strings.NewReader(`{"email":"owner@example.com","code":"000000"}`))
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := app.Test(req)
+			require.NoError(t, err)
+			defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
-	require.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)
-	require.Contains(t, string(body), "invalid or expired code")
-	require.NotContains(t, string(body), "identity service")
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)
+			require.Contains(t, string(body), "invalid or expired code")
+			require.NotContains(t, string(body), "identity service")
+		})
+	}
 }
 
 func cloudTestApp(stub *cloudUserStub) *fiber.App {
