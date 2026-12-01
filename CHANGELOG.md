@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.9.34]
 - feat: implement password expiration handling and change
+- fix: enhance retry logic for insufficient balance errors
 
 ## [0.9.33]
 - feat: `GET /v1/dv-admin/aml/history` returns the checked transaction (`transaction_id`, `tx_hash`, `amount`, `amount_usd`, `currency_id`) and the payer `email` from the wallet; new `status` filter (`pending`, `success`, `failed`)
