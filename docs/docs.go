@@ -16477,6 +16477,9 @@ const docTemplate = `{
                 "is_authorized": {
                     "type": "boolean"
                 },
+                "identity_uuid": {
+                    "type": "string"
+                },
                 "owner_id": {
                     "type": "string"
                 },

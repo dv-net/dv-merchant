@@ -341,7 +341,8 @@ func (s *Service) GetOwnerData(ctx context.Context, user *models.User) (OwnerDat
 	return OwnerData{
 		IsAuthorized: true,
 		Balance:      account.Balance,
-		OwnerID:      account.UUID.String(),
+		OwnerID:      user.ProcessingOwnerID.UUID.String(),
+		IdentityUUID: account.UUID.String(),
 		Telegram:     account.Telegram,
 	}, nil
 }
