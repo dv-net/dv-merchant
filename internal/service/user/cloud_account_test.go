@@ -215,7 +215,7 @@ func TestIdentityUnauthorizedDoesNotClearCloudSession(t *testing.T) {
 func TestOwnerDataUsesIdentityAccount(t *testing.T) {
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 	access := unsignedJWT(now.Add(10 * time.Minute).Unix())
-	accountID := "22222222-2222-2222-2222-222222222222"
+	accountID := uuid.MustParse("22222222-2222-2222-2222-222222222222")
 	telegram := "desk"
 	identity := &fakeIdentity{user: oauth.User{
 		UUID:     accountID,
@@ -235,7 +235,7 @@ func TestOwnerDataUsesIdentityAccount(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.True(t, data.IsAuthorized)
-	require.Equal(t, accountID, data.OwnerID)
+	require.Equal(t, accountID.String(), data.OwnerID)
 	require.NotEqual(t, processingOwnerID.String(), data.OwnerID)
 	require.True(t, data.Balance.Equal(decimal.RequireFromString("12.50")))
 	require.NotNil(t, data.Telegram)

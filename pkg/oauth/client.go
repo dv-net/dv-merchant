@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/goccy/go-json"
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 )
 
@@ -56,7 +57,7 @@ type TokenPair struct {
 }
 
 type User struct {
-	UUID     string          `json:"uuid"`
+	UUID     uuid.UUID       `json:"uuid"`
 	Balance  decimal.Decimal `json:"balance"`
 	Telegram *string         `json:"telegram"`
 }
@@ -109,7 +110,7 @@ func (c *Client) CurrentUser(ctx context.Context, accessToken string) (User, err
 	if err := c.do(ctx, http.MethodGet, "/user", accessToken, nil, &out); err != nil {
 		return User{}, err
 	}
-	if out.UUID == "" {
+	if out.UUID == uuid.Nil {
 		return User{}, fmt.Errorf("identity service returned an empty user")
 	}
 	return out, nil

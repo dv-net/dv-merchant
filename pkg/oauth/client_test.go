@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 )
@@ -97,22 +98,35 @@ func TestCurrentUserReadsProfile(t *testing.T) {
 
 			user, err := New(srv.URL, 0).CurrentUser(context.Background(), "access-token")
 			require.NoError(t, err)
-			require.Equal(t, accountID, user.UUID)
+			require.Equal(t, uuid.MustParse(accountID), user.UUID)
 			require.True(t, user.Balance.Equal(decimal.RequireFromString(tt.balance)))
 			require.Equal(t, tt.telegram, user.Telegram)
 		})
 	}
 }
 
-func TestCurrentUserRejectsEmptyUUID(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"success":true,"data":{"uuid":""}}`))
-	}))
-	t.Cleanup(srv.Close)
+func TestCurrentUserRejectsBadUUID(t *testing.T) {
+	tests := []struct {
+		name string
+		uuid string
+	}{
+		{name: "empty", uuid: ""},
+		{name: "malformed", uuid: "not-a-uuid"},
+		{name: "nil", uuid: "00000000-0000-0000-0000-000000000000"},
+	}
 
-	_, err := New(srv.URL, 0).CurrentUser(context.Background(), "access-token")
-	require.Error(t, err)
-	require.NotContains(t, err.Error(), "access-token")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(`{"success":true,"data":{"uuid":"` + tt.uuid + `"}}`))
+			}))
+			t.Cleanup(srv.Close)
+
+			_, err := New(srv.URL, 0).CurrentUser(context.Background(), "access-token")
+			require.Error(t, err)
+			require.NotContains(t, err.Error(), "access-token")
+		})
+	}
 }
 
 func TestRefresh(t *testing.T) {
