@@ -39,6 +39,7 @@ type identityAPI interface {
 	RequestEmailCode(ctx context.Context, email, clientUUID, clientSecret string) error
 	ExchangeEmailCode(ctx context.Context, email, code, clientUUID, clientSecret string) (oauth.TokenPair, error)
 	Refresh(ctx context.Context, refreshToken string) (oauth.TokenPair, error)
+	CurrentUser(ctx context.Context, accessToken string) (oauth.User, error)
 }
 
 // lockedDB is the one pool connection that holds the session advisory lock.

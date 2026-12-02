@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- feat: `GET /v1/dv-admin/console/owner-data` reads the linked account from the identity service (`GET /user`) and returns that profile's `uuid`, `balance`, and `telegram`. The old `api.dv.net/owner-data` call is not used
 - feat: link a cloud account with an email code (`POST /v1/dv-admin/console/cloud-account/request-code`, `POST /v1/dv-admin/console/cloud-account/confirm`); `GET /v1/dv-admin/console/owner-data` is authorized only for that session. Identity service URL is `oauth.base_url` / `MERCHANT_OAUTH_BASE_URL` (default `https://gw.dv.net/id`)
 
 ## [0.9.34]

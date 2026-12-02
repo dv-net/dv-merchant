@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/goccy/go-json"
+	"github.com/shopspring/decimal"
 )
 
 const defaultTimeout = 10 * time.Second
@@ -52,6 +53,12 @@ type InstallationClient struct {
 type TokenPair struct {
 	AccessToken  string
 	RefreshToken string
+}
+
+type User struct {
+	UUID     string          `json:"uuid"`
+	Balance  decimal.Decimal `json:"balance"`
+	Telegram *string         `json:"telegram"`
 }
 
 func (c *Client) CreateInstallation(ctx context.Context) (InstallationClient, error) {
@@ -97,6 +104,17 @@ func (c *Client) ExchangeEmailCode(ctx context.Context, email, code, clientUUID,
 	return TokenPair{AccessToken: out.AccessToken, RefreshToken: out.RefreshToken}, nil
 }
 
+func (c *Client) CurrentUser(ctx context.Context, accessToken string) (User, error) {
+	var out User
+	if err := c.do(ctx, http.MethodGet, "/user", accessToken, nil, &out); err != nil {
+		return User{}, err
+	}
+	if out.UUID == "" {
+		return User{}, fmt.Errorf("identity service returned an empty user")
+	}
+	return out, nil
+}
+
 func (c *Client) Refresh(ctx context.Context, refreshToken string) (TokenPair, error) {
 	body := map[string]string{"refresh_token": refreshToken}
 	var out struct {
@@ -113,6 +131,10 @@ func (c *Client) Refresh(ctx context.Context, refreshToken string) (TokenPair, e
 }
 
 func (c *Client) post(ctx context.Context, path string, body any, dest any) error {
+	return c.do(ctx, http.MethodPost, path, "", body, dest)
+}
+
+func (c *Client) do(ctx context.Context, method, path, accessToken string, body any, dest any) error {
 	var payload io.Reader
 	if body != nil {
 		encoded, err := json.Marshal(body)
@@ -121,12 +143,15 @@ func (c *Client) post(ctx context.Context, path string, body any, dest any) erro
 		}
 		payload = bytes.NewReader(encoded)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, payload)
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, payload)
 	if err != nil {
 		return fmt.Errorf("prepare identity request: %w", err)
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/json")
+	if accessToken != "" {
+		req.Header.Set("Authorization", "Bearer "+accessToken)
+	}
 
 	resp, err := c.http.Do(req)
 	if err != nil {

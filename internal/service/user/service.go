@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/dv-net/dv-merchant/internal/config"
@@ -21,6 +22,7 @@ import (
 	"github.com/dv-net/dv-merchant/pkg/admin_gateway"
 	admin_requests "github.com/dv-net/dv-merchant/pkg/admin_gateway/requests"
 	"github.com/dv-net/dv-merchant/pkg/logger"
+	"github.com/dv-net/dv-merchant/pkg/oauth"
 	"github.com/dv-net/dv-merchant/pkg/otp"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -41,7 +43,7 @@ type IUser interface { //nolint:interfacebloat
 	AcceptInvite(ctx context.Context, email, token, password string) error
 	UpdateRate(ctx context.Context, user *models.User, source models.RateSource, scale decimal.Decimal) error
 	InitOwnerRegistration(ctx context.Context, user *models.User) (link string, err error)
-	GetOwnerDataFromAdmin(ctx context.Context, user *models.User) (OwnerData, error)
+	GetOwnerData(ctx context.Context, user *models.User) (OwnerData, error)
 	RequestCloudEmailCode(ctx context.Context, user *models.User, email string) error
 	ConfirmCloudEmailCode(ctx context.Context, user *models.User, email, code string) error
 	GenerateTgLink(ctx context.Context, user *models.User) (string, error)
@@ -317,7 +319,7 @@ func (s *Service) InitOwnerRegistration(ctx context.Context, user *models.User) 
 	return resp.Link, nil
 }
 
-func (s *Service) GetOwnerDataFromAdmin(ctx context.Context, user *models.User) (OwnerData, error) {
+func (s *Service) GetOwnerData(ctx context.Context, user *models.User) (OwnerData, error) {
 	token, err := s.cloudAccess(ctx, user.ID)
 	if errors.Is(err, ErrCloudNotLinked) {
 		return OwnerData{}, nil
@@ -326,24 +328,21 @@ func (s *Service) GetOwnerDataFromAdmin(ctx context.Context, user *models.User) 
 		return OwnerData{}, err
 	}
 
-	ctx, err = s.prepareDvNetContext(ctx)
+	account, err := s.identity.CurrentUser(ctx, token)
 	if err != nil {
-		return OwnerData{}, err
-	}
-
-	res, err := s.dvAuth.GetOwnerData(ctx, token)
-	if errors.Is(err, admin_gateway.ErrUnauthenticated) {
-		return OwnerData{}, nil
-	}
-	if err != nil {
-		return OwnerData{}, err
+		var status *oauth.StatusError
+		if errors.As(err, &status) && status.Status == http.StatusUnauthorized {
+			return OwnerData{}, nil
+		}
+		s.logCloud("load cloud account", err)
+		return OwnerData{}, ErrCloudUnavailable
 	}
 
 	return OwnerData{
 		IsAuthorized: true,
-		Balance:      res.Balance,
-		OwnerID:      user.ProcessingOwnerID.UUID.String(),
-		Telegram:     res.Telegram,
+		Balance:      account.Balance,
+		OwnerID:      account.UUID,
+		Telegram:     account.Telegram,
 	}, nil
 }
 

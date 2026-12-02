@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 )
 
@@ -59,6 +60,59 @@ func TestStatusErrorOmitsBody(t *testing.T) {
 	require.ErrorAs(t, err, &status)
 	require.Equal(t, http.StatusUnprocessableEntity, status.Status)
 	require.NotContains(t, err.Error(), "do-not-keep")
+}
+
+func TestCurrentUserReadsProfile(t *testing.T) {
+	const accountID = "22222222-2222-2222-2222-222222222222"
+	telegram := "desk"
+
+	tests := []struct {
+		name     string
+		body     string
+		balance  string
+		telegram *string
+	}{
+		{
+			name:     "filled",
+			body:     `{"success":true,"data":{"uuid":"` + accountID + `","balance":"12.50","telegram":"desk"}}`,
+			balance:  "12.50",
+			telegram: &telegram,
+		},
+		{
+			name:    "empty",
+			body:    `{"success":true,"data":{"uuid":"` + accountID + `","balance":"0","telegram":null}}`,
+			balance: "0",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.Equal(t, http.MethodGet, r.Method)
+				require.Equal(t, "/user", r.URL.Path)
+				require.Equal(t, "Bearer access-token", r.Header.Get("Authorization"))
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			t.Cleanup(srv.Close)
+
+			user, err := New(srv.URL, 0).CurrentUser(context.Background(), "access-token")
+			require.NoError(t, err)
+			require.Equal(t, accountID, user.UUID)
+			require.True(t, user.Balance.Equal(decimal.RequireFromString(tt.balance)))
+			require.Equal(t, tt.telegram, user.Telegram)
+		})
+	}
+}
+
+func TestCurrentUserRejectsEmptyUUID(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"success":true,"data":{"uuid":""}}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	_, err := New(srv.URL, 0).CurrentUser(context.Background(), "access-token")
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "access-token")
 }
 
 func TestRefresh(t *testing.T) {
