@@ -13,7 +13,6 @@ import (
 	"github.com/dv-net/dv-merchant/internal/service/setting"
 	"github.com/dv-net/dv-merchant/internal/settings"
 	"github.com/dv-net/dv-merchant/internal/storage/repos"
-	"github.com/dv-net/dv-merchant/pkg/admin_gateway"
 	admin_requests "github.com/dv-net/dv-merchant/pkg/admin_gateway/requests"
 	admin_responses "github.com/dv-net/dv-merchant/pkg/admin_gateway/responses"
 	"github.com/dv-net/dv-merchant/pkg/logger"
@@ -173,7 +172,7 @@ func TestRefreshUnauthorizedClearsSession(t *testing.T) {
 		DvnetToken: pgtype.Text{String: "legacy-token", Valid: true},
 	}
 
-	data, err := svc.GetOwnerDataFromAdmin(context.Background(), user)
+	data, err := svc.GetOwnerData(context.Background(), user)
 	require.NoError(t, err)
 	require.False(t, data.IsAuthorized)
 	require.Equal(t, 1, tokens.clears)
@@ -182,60 +181,82 @@ func TestRefreshUnauthorizedClearsSession(t *testing.T) {
 }
 
 func TestLegacyTokenDoesNotAuthorizeOwnerData(t *testing.T) {
+	identity := &fakeIdentity{}
 	admin := &recordingAdmin{}
-	svc := testCloudService(&fakeIdentity{}, &memInstall{}, &memTokens{}, admin)
+	svc := testCloudService(identity, &memInstall{}, &memTokens{}, admin)
 	user := &models.User{DvnetToken: pgtype.Text{String: "legacy-token", Valid: true}}
 
-	data, err := svc.GetOwnerDataFromAdmin(context.Background(), user)
+	data, err := svc.GetOwnerData(context.Background(), user)
 	require.NoError(t, err)
 	require.False(t, data.IsAuthorized)
-	require.Empty(t, admin.tokens)
+	require.Equal(t, 0, identity.userCalls)
 	require.Equal(t, 0, admin.ownerCalls)
 }
 
-func TestAdminUnauthorizedDoesNotClearCloudSession(t *testing.T) {
+func TestIdentityUnauthorizedDoesNotClearCloudSession(t *testing.T) {
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 	access := unsignedJWT(now.Add(10 * time.Minute).Unix())
-	admin := &recordingAdmin{unauth: true}
+	identity := &fakeIdentity{userStatus: http.StatusUnauthorized}
+	admin := &recordingAdmin{}
 	tokens := &memTokens{session: oauthSession{Access: access, Refresh: "refresh", ExpiresAt: now.Add(10 * time.Minute)}}
-	svc := testCloudService(&fakeIdentity{}, &memInstall{}, tokens, admin)
+	svc := testCloudService(identity, &memInstall{}, tokens, admin)
 	svc.clock = func() time.Time { return now }
-	svc.settingsService = mapSettings{values: map[string]string{
-		setting.ProcessingClientID: "processing-client",
-		setting.DvAdminSecretKey:   "processing-secret",
-	}}
 
-	data, err := svc.GetOwnerDataFromAdmin(context.Background(), &models.User{ID: uuid.New()})
+	data, err := svc.GetOwnerData(context.Background(), &models.User{ID: uuid.New()})
 	require.NoError(t, err)
 	require.False(t, data.IsAuthorized)
+	require.Empty(t, data.OwnerID)
+	require.Empty(t, data.IdentityUUID)
 	require.Equal(t, 0, tokens.clears)
 	require.Equal(t, "refresh", tokens.session.Refresh)
-	require.Equal(t, []string{access}, admin.tokens)
+	require.Equal(t, []string{access}, identity.userTokens)
+	require.Equal(t, 0, admin.ownerCalls)
 }
 
-func TestOwnerDataUsesCloudAccess(t *testing.T) {
+func TestOwnerDataUsesIdentityAccount(t *testing.T) {
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 	access := unsignedJWT(now.Add(10 * time.Minute).Unix())
-	admin := &recordingAdmin{balance: decimal.NewFromInt(12)}
-	tokens := &memTokens{session: oauthSession{Access: access, Refresh: "refresh", ExpiresAt: now.Add(10 * time.Minute)}}
-	svc := testCloudService(&fakeIdentity{}, &memInstall{}, tokens, admin)
-	svc.clock = func() time.Time { return now }
-	svc.settingsService = mapSettings{values: map[string]string{
-		setting.ProcessingClientID: "processing-client",
-		setting.DvAdminSecretKey:   "processing-secret",
+	accountID := uuid.MustParse("22222222-2222-2222-2222-222222222222")
+	telegram := "desk"
+	identity := &fakeIdentity{user: oauth.User{
+		UUID:     accountID,
+		Balance:  decimal.RequireFromString("12.50"),
+		Telegram: &telegram,
 	}}
-	ownerID := uuid.New()
+	admin := &recordingAdmin{}
+	tokens := &memTokens{session: oauthSession{Access: access, Refresh: "refresh", ExpiresAt: now.Add(10 * time.Minute)}}
+	svc := testCloudService(identity, &memInstall{}, tokens, admin)
+	svc.clock = func() time.Time { return now }
+	processingOwnerID := uuid.New()
 
-	data, err := svc.GetOwnerDataFromAdmin(context.Background(), &models.User{
-		ID:                ownerID,
-		ProcessingOwnerID: uuid.NullUUID{UUID: ownerID, Valid: true},
+	data, err := svc.GetOwnerData(context.Background(), &models.User{
+		ID:                uuid.New(),
+		ProcessingOwnerID: uuid.NullUUID{UUID: processingOwnerID, Valid: true},
 		DvnetToken:        pgtype.Text{String: "legacy-token", Valid: true},
 	})
 	require.NoError(t, err)
 	require.True(t, data.IsAuthorized)
-	require.Equal(t, []string{access}, admin.tokens)
-	require.NotContains(t, admin.tokens, "legacy-token")
-	require.True(t, data.Balance.Equal(decimal.NewFromInt(12)))
+	require.Equal(t, processingOwnerID.String(), data.OwnerID)
+	require.Equal(t, accountID.String(), data.IdentityUUID)
+	require.True(t, data.Balance.Equal(decimal.RequireFromString("12.50")))
+	require.NotNil(t, data.Telegram)
+	require.Equal(t, "desk", *data.Telegram)
+	require.Equal(t, []string{access}, identity.userTokens)
+	require.NotContains(t, identity.userTokens, "legacy-token")
+	require.Equal(t, 0, admin.ownerCalls)
+}
+
+func TestOwnerDataIdentityFailureStaysUnavailable(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	access := unsignedJWT(now.Add(10 * time.Minute).Unix())
+	identity := &fakeIdentity{userStatus: http.StatusBadGateway}
+	tokens := &memTokens{session: oauthSession{Access: access, Refresh: "refresh", ExpiresAt: now.Add(10 * time.Minute)}}
+	svc := testCloudService(identity, &memInstall{}, tokens, &recordingAdmin{})
+	svc.clock = func() time.Time { return now }
+
+	_, err := svc.GetOwnerData(context.Background(), &models.User{ID: uuid.New()})
+	require.ErrorIs(t, err, ErrCloudUnavailable)
+	require.Equal(t, 0, tokens.clears)
 }
 
 func TestTelegramLinkUsesCloudAccess(t *testing.T) {
@@ -344,11 +365,15 @@ type fakeIdentity struct {
 	createCalls    int
 	requestCalls   int
 	refreshCalls   int
+	userCalls      int
 	requestStatus  int
 	exchangeStatus int
 	refreshStatus  int
+	userStatus     int
 	exchange       oauth.TokenPair
 	refresh        oauth.TokenPair
+	user           oauth.User
+	userTokens     []string
 	lastEmail      string
 	lastClient     string
 	lastSecret     string
@@ -395,12 +420,21 @@ func (f *fakeIdentity) Refresh(context.Context, string) (oauth.TokenPair, error)
 	return f.refresh, nil
 }
 
+func (f *fakeIdentity) CurrentUser(_ context.Context, accessToken string) (oauth.User, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.userCalls++
+	f.userTokens = append(f.userTokens, accessToken)
+	if f.userStatus != 0 {
+		return oauth.User{}, &oauth.StatusError{Status: f.userStatus}
+	}
+	return f.user, nil
+}
+
 type recordingAdmin struct {
 	mu         sync.Mutex
 	tokens     []string
 	ownerCalls int
-	balance    decimal.Decimal
-	unauth     bool
 }
 
 func (a *recordingAdmin) record(token string) {
@@ -412,14 +446,6 @@ func (a *recordingAdmin) record(token string) {
 
 func (a *recordingAdmin) GetAuthCode(context.Context, admin_requests.InitAuthRequest) (*admin_responses.InitAuthResponse, error) {
 	return &admin_responses.InitAuthResponse{}, nil
-}
-
-func (a *recordingAdmin) GetOwnerData(_ context.Context, token string) (*admin_responses.OwnerDataResponse, error) {
-	a.record(token)
-	if a.unauth {
-		return nil, admin_gateway.ErrUnauthenticated
-	}
-	return &admin_responses.OwnerDataResponse{Balance: a.balance}, nil
 }
 
 func (a *recordingAdmin) InitOwnerTg(_ context.Context, token string) (*admin_responses.InitOwnerTgResponse, error) {

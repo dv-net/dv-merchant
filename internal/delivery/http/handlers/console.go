@@ -28,7 +28,7 @@ func (h *Handler) getDvnetOwnerData(c fiber.Ctx) error {
 		return err
 	}
 
-	data, err := h.services.UserService.GetOwnerDataFromAdmin(c.Context(), user)
+	data, err := h.services.UserService.GetOwnerData(c.Context(), user)
 	if err != nil {
 		return apierror.New().AddError(err).SetHttpCode(http.StatusBadRequest)
 	}

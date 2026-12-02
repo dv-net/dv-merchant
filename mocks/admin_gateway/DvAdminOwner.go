@@ -84,65 +84,6 @@ func (_c *DvAdminOwner_GetAuthCode_Call) RunAndReturn(run func(context.Context, 
 	return _c
 }
 
-// GetOwnerData provides a mock function with given fields: ctx, token
-func (_m *DvAdminOwner) GetOwnerData(ctx context.Context, token string) (*responses.OwnerDataResponse, error) {
-	ret := _m.Called(ctx, token)
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetOwnerData")
-	}
-
-	var r0 *responses.OwnerDataResponse
-	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string) (*responses.OwnerDataResponse, error)); ok {
-		return rf(ctx, token)
-	}
-	if rf, ok := ret.Get(0).(func(context.Context, string) *responses.OwnerDataResponse); ok {
-		r0 = rf(ctx, token)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*responses.OwnerDataResponse)
-		}
-	}
-
-	if rf, ok := ret.Get(1).(func(context.Context, string) error); ok {
-		r1 = rf(ctx, token)
-	} else {
-		r1 = ret.Error(1)
-	}
-
-	return r0, r1
-}
-
-// DvAdminOwner_GetOwnerData_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetOwnerData'
-type DvAdminOwner_GetOwnerData_Call struct {
-	*mock.Call
-}
-
-// GetOwnerData is a helper method to define mock.On call
-//   - ctx context.Context
-//   - token string
-func (_e *DvAdminOwner_Expecter) GetOwnerData(ctx interface{}, token interface{}) *DvAdminOwner_GetOwnerData_Call {
-	return &DvAdminOwner_GetOwnerData_Call{Call: _e.mock.On("GetOwnerData", ctx, token)}
-}
-
-func (_c *DvAdminOwner_GetOwnerData_Call) Run(run func(ctx context.Context, token string)) *DvAdminOwner_GetOwnerData_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(context.Context), args[1].(string))
-	})
-	return _c
-}
-
-func (_c *DvAdminOwner_GetOwnerData_Call) Return(_a0 *responses.OwnerDataResponse, _a1 error) *DvAdminOwner_GetOwnerData_Call {
-	_c.Call.Return(_a0, _a1)
-	return _c
-}
-
-func (_c *DvAdminOwner_GetOwnerData_Call) RunAndReturn(run func(context.Context, string) (*responses.OwnerDataResponse, error)) *DvAdminOwner_GetOwnerData_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // InitOwnerTg provides a mock function with given fields: ctx, ownerToken
 func (_m *DvAdminOwner) InitOwnerTg(ctx context.Context, ownerToken string) (*responses.InitOwnerTgResponse, error) {
 	ret := _m.Called(ctx, ownerToken)
@@ -207,7 +148,8 @@ func (_c *DvAdminOwner_InitOwnerTg_Call) RunAndReturn(run func(context.Context, 
 func NewDvAdminOwner(t interface {
 	mock.TestingT
 	Cleanup(func())
-}) *DvAdminOwner {
+},
+) *DvAdminOwner {
 	mock := &DvAdminOwner{}
 	mock.Mock.Test(t)
 

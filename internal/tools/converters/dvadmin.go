@@ -11,5 +11,6 @@ func FromAdminOwnerDataToResponse(dto user.OwnerData) dvadmin_response.OwnerData
 		Balance:      dto.Balance,
 		Telegram:     dto.Telegram,
 		OwnerID:      dto.OwnerID,
+		IdentityUUID: dto.IdentityUUID,
 	}
 }

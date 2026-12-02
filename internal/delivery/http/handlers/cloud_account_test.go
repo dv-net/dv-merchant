@@ -146,7 +146,7 @@ func (s *cloudUserStub) InitOwnerRegistration(context.Context, *models.User) (st
 	return "", nil
 }
 
-func (s *cloudUserStub) GetOwnerDataFromAdmin(context.Context, *models.User) (user.OwnerData, error) {
+func (s *cloudUserStub) GetOwnerData(context.Context, *models.User) (user.OwnerData, error) {
 	return user.OwnerData{}, nil
 }
 
