@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
+- fix: the backend IP is now taken from the server's default network interface
+- fix: simultaneous callbacks no longer exhaust the DB connection pool and hang
+- fix: the service no longer hangs on shutdown while DB connections are stuck; a second signal terminates the process
 
 ## [0.9.34]
 - feat: implement password expiration handling and change

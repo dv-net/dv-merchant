@@ -523,7 +523,7 @@ func (s *Service) handleUnconfirmedProcessingTransfer(ctx context.Context, dto T
 		return fmt.Errorf("withdrawal from processing not found: %w", err)
 	}
 
-	storeData, err := s.storeService.GetStoreByID(ctx, withdrawalData.WithdrawalFromProcessingWallet.StoreID)
+	storeData, err := s.storeService.GetStoreByID(ctx, withdrawalData.WithdrawalFromProcessingWallet.StoreID, repos.WithTx(tx))
 	if err != nil {
 		return fmt.Errorf("fetch store data: %w", err)
 	}
@@ -617,7 +617,7 @@ func (s *Service) handleConfirmedProcessingTransfer(ctx context.Context, dto Tra
 		return fmt.Errorf("withdrawal from processing not found: %w", err)
 	}
 
-	storeData, err := s.storeService.GetStoreByID(ctx, withdrawalData.WithdrawalFromProcessingWallet.StoreID)
+	storeData, err := s.storeService.GetStoreByID(ctx, withdrawalData.WithdrawalFromProcessingWallet.StoreID, repos.WithTx(tx))
 	if err != nil {
 		return fmt.Errorf("fetch store data: %w", err)
 	}

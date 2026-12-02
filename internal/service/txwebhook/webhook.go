@@ -57,8 +57,13 @@ func (s *Service) handleDepositReceived(ev event.IEvent) error {
 
 	ctx := context.Background()
 
-	_, err = s.storage.StoreCurrencies().FindByStoreID(ctx, params)
+	// Fired inside the callback transaction: a query outside it would need a second
+	// connection, and concurrent callbacks would exhaust the pool waiting for each other.
+	_, err = s.storage.StoreCurrencies(repos.WithTx(convertedEv.GetDatabaseTx())).FindByStoreID(ctx, params)
 	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("fetch store currency: %w", err)
+		}
 		s.log.Errorw("store available currency not found", "error", err)
 		return nil
 	}
@@ -106,7 +111,7 @@ func amlCheckRequired(amountUsd, minCheckAmountUsd decimal.Decimal) bool {
 }
 
 func (s *Service) amlGate(ctx context.Context, ev transactions.TransactionEvent, settings *models.UserAmlSetting) (*models.AmlCheck, bool) {
-	rules, err := s.storage.UserAmlSettings().ListRiskRulesByUserID(ctx, repo_user_aml_settings.ListRiskRulesByUserIDParams{
+	rules, err := s.storage.UserAmlSettings(repos.WithTx(ev.GetDatabaseTx())).ListRiskRulesByUserID(ctx, repo_user_aml_settings.ListRiskRulesByUserIDParams{
 		UserID:       ev.GetStore().UserID,
 		ProviderSlug: settings.ProviderSlug.String(),
 	})

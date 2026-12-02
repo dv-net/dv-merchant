@@ -27,7 +27,7 @@ import (
 type IStore interface { //nolint:interfacebloat
 	GetAllStores(ctx context.Context, status []constants.StoreVerificationStatus, params *storecmn.CommonFindParams) (*storecmn.FindResponseWithFullPagination[*repo_stores.StoreWithOwnerEmail], error)
 	GetArchivedList(ctx context.Context, userID uuid.UUID) ([]*models.Store, error)
-	GetStoreByID(ctx context.Context, ID uuid.UUID) (*models.Store, error)
+	GetStoreByID(ctx context.Context, ID uuid.UUID, opts ...repos.Option) (*models.Store, error)
 	GetStoresByUserID(ctx context.Context, ID uuid.UUID) ([]*models.Store, error)
 	GetStoresWithStatistics(ctx context.Context, stores ...*models.Store) ([]*WithStatisticsDTO, error)
 	CreateStore(ctx context.Context, dto CreateStore, user *models.User, opts ...repos.Option) (*models.Store, error)
@@ -96,8 +96,8 @@ func (s *Service) GetAllStores(ctx context.Context, status []constants.StoreVeri
 	return stores, nil
 }
 
-func (s *Service) GetStoreByID(ctx context.Context, id uuid.UUID) (*models.Store, error) {
-	store, err := s.storage.Stores().GetByID(ctx, id)
+func (s *Service) GetStoreByID(ctx context.Context, id uuid.UUID, opts ...repos.Option) (*models.Store, error) {
+	store, err := s.storage.Stores(opts...).GetByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
