@@ -102,67 +102,6 @@ func (s *Service) sendRequest(
 	return parsedBody, nil
 }
 
-func (s *Service) sendPublicRequest(
-	ctx context.Context,
-	apiMethod string,
-	httpMethod string,
-	body []byte,
-	customHeaders map[string]string,
-) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, httpMethod, s.baseURL+apiMethod, bytes.NewBuffer(body))
-	if err != nil {
-		return nil, fmt.Errorf("prepare request: %w", err)
-	}
-
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Content-Type", "application/json")
-	if len(customHeaders) > 0 {
-		for k, v := range customHeaders {
-			req.Header.Set(k, v)
-		}
-	}
-	if s.logStatus {
-		s.log.Infoln("[DV-API]: Sending public request ",
-			"method", httpMethod,
-			"url", s.baseURL+apiMethod,
-			"headers", req.Header,
-			"body", string(body),
-		)
-	}
-
-	resp, err := s.cl.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("send dv-admin request: %w", err)
-	}
-
-	defer func() {
-		if err = resp.Body.Close(); err != nil {
-			s.log.Errorw("failed to close response body", "error", err)
-		}
-	}()
-
-	parsedBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("read response body: %w", err)
-	}
-	if s.logStatus {
-		s.log.Infoln("[DV-API]: Received public response ",
-			"status", resp.StatusCode,
-			"body", string(parsedBody),
-		)
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, &admin_errors.RequestFailedError{
-			RequestURL: s.baseURL + apiMethod,
-			StatusCode: resp.StatusCode,
-			Body:       parsedBody,
-		}
-	}
-
-	return parsedBody, nil
-}
-
 func SHA256Signature(data []byte, secretKey string) string {
 	sign := sha256.New()
 	sign.Write(append(data, []byte(secretKey)...))

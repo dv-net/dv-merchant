@@ -2,7 +2,7 @@ package responses
 
 import "github.com/shopspring/decimal"
 
-type Result[T InitAuthResponse | OwnerDataResponse | InitOwnerTgResponse | CheckMyIPResponse | []RatesResponse] struct {
+type Result[T InitAuthResponse | OwnerDataResponse | InitOwnerTgResponse | []RatesResponse] struct {
 	Data    T      `json:"data"`
 	Message string `json:"message"`
 }
