@@ -2,6 +2,7 @@ package netiface
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
 	"os"
@@ -125,17 +126,48 @@ func Exists(name string) bool {
 	return false
 }
 
-// DefaultName returns the interface the system uses for internet traffic (default route).
-// No packets are sent: dialing UDP only picks a route. Returns "" if it can't be determined.
-func DefaultName(ctx context.Context) string {
+// ErrNoAddress is returned when no interface has a usable address.
+var ErrNoAddress = errors.New("no usable network interface address")
+
+// outboundIP returns the local address of the default route.
+// No packets are sent: dialing UDP only picks a route. Returns nil if it can't be determined.
+func outboundIP(ctx context.Context) net.IP {
 	conn, err := (&net.Dialer{}).DialContext(ctx, "udp", "1.1.1.1:80")
 	if err != nil {
-		return ""
+		return nil
 	}
 	defer conn.Close()
 
 	udpAddr, ok := conn.LocalAddr().(*net.UDPAddr)
 	if !ok {
+		return nil
+	}
+	return udpAddr.IP
+}
+
+// DefaultIP returns the address of the interface used for internet traffic (default route),
+// or the first usable interface address if there is no IPv4 default route.
+// Behind NAT this is a private address.
+func DefaultIP(ctx context.Context) (string, error) {
+	if ip := outboundIP(ctx); ip != nil {
+		return ip.String(), nil
+	}
+
+	list, err := List()
+	if err != nil {
+		return "", err
+	}
+	if len(list) == 0 {
+		return "", ErrNoAddress
+	}
+	return list[0].Addresses[0].IP, nil
+}
+
+// DefaultName returns the interface the system uses for internet traffic (default route).
+// Returns "" if it can't be determined.
+func DefaultName(ctx context.Context) string {
+	ip := outboundIP(ctx)
+	if ip == nil {
 		return ""
 	}
 
@@ -149,7 +181,7 @@ func DefaultName(ctx context.Context) string {
 			continue
 		}
 		for _, a := range addrs {
-			if ipNet, ok := a.(*net.IPNet); ok && ipNet.IP.Equal(udpAddr.IP) {
+			if ipNet, ok := a.(*net.IPNet); ok && ipNet.IP.Equal(ip) {
 				return iface.Name
 			}
 		}

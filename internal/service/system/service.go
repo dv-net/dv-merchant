@@ -14,6 +14,7 @@ import (
 	"github.com/dv-net/dv-merchant/pkg/admin_gateway"
 	admin_requests "github.com/dv-net/dv-merchant/pkg/admin_gateway/requests"
 	"github.com/dv-net/dv-merchant/pkg/logger"
+	"github.com/dv-net/dv-merchant/pkg/netiface"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -36,12 +37,9 @@ type Service struct {
 	config            *config.Config
 }
 
+// GetIP returns the address of the server's default network interface.
 func (s *Service) GetIP(ctx context.Context) (string, error) {
-	ip, err := s.dvAdmin.CheckIP(ctx)
-	if err != nil {
-		return "", err
-	}
-	return ip, nil
+	return netiface.DefaultIP(ctx)
 }
 
 func New(

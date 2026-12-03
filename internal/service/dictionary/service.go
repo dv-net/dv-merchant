@@ -2,16 +2,11 @@ package dictionary
 
 import (
 	"context"
-	"errors"
-	"time"
 
 	"github.com/dv-net/dv-merchant/internal/models"
 	"github.com/dv-net/dv-merchant/internal/service/exrate"
 	"github.com/dv-net/dv-merchant/internal/service/system"
 	"github.com/dv-net/dv-merchant/internal/storage"
-	"github.com/dv-net/dv-merchant/pkg/key_value"
-
-	"github.com/redis/go-redis/v9"
 )
 
 type IDictionaryService interface {
@@ -51,7 +46,7 @@ func (s *Service) LoadDictionary(ctx context.Context) (*Dictionary, error) {
 		return nil, err
 	}
 
-	ip, err := s.loadBackendIP(ctx)
+	ip, err := s.systemSvc.GetIP(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -61,21 +56,6 @@ func (s *Service) LoadDictionary(ctx context.Context) (*Dictionary, error) {
 		AvailableCurrencies: currencies,
 		BackendAddress:      ip,
 	}, nil
-}
-
-func (s *Service) loadBackendIP(ctx context.Context) (string, error) {
-	ip, err := s.storage.KeyValue().Get(ctx, "backend_ip")
-	if err != nil && (errors.Is(err, redis.Nil) || errors.Is(err, key_value.ErrEntryNotFound)) {
-		exIP, err := s.systemSvc.GetIP(ctx)
-		if err != nil {
-			return "", err
-		}
-		if err := s.storage.KeyValue().Set(ctx, "backend_ip", exIP, time.Hour*24); err != nil {
-			return "", err
-		}
-		return "", err
-	}
-	return ip.String(), err
 }
 
 func (s *Service) loadAvailableCurrencies(ctx context.Context) ([]*models.CurrencyShort, error) {

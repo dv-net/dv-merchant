@@ -41,6 +41,7 @@ func main() {
 		syscall.SIGTERM, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGKILL,
 	}...)
 	defer cancel()
+	context.AfterFunc(ctx, cancel)
 
 	l := logger.NewExtended()
 

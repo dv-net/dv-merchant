@@ -217,7 +217,7 @@ func (s *Service) AutoScoreDeposit(ctx context.Context, dto AutoScoreDepositDTO)
 
 	providerSlug := slugMapping[targetSlug]
 
-	currData, err := s.st.AmlSupportedAssets().GetBySlugAndCurrencyID(ctx, dto.CurrencyID, targetSlug)
+	currData, err := s.st.AmlSupportedAssets(repos.WithTx(dto.DBTx)).GetBySlugAndCurrencyID(ctx, dto.CurrencyID, targetSlug)
 	if err != nil {
 		return nil, nil, ErrUnsupportedCurrencies
 	}
@@ -230,7 +230,7 @@ func (s *Service) AutoScoreDeposit(ctx context.Context, dto AutoScoreDepositDTO)
 		return nil, nil, fmt.Errorf("failed to get provider: %w", err)
 	}
 
-	amlSvc, _, err := s.prepareServiceDataByUser(ctx, dto.UserID, prepareParams{Slug: targetSlug, ExternalID: dto.TxHash})
+	amlSvc, _, err := s.prepareServiceDataByUser(ctx, dto.UserID, prepareParams{Slug: targetSlug, ExternalID: dto.TxHash}, repos.WithTx(dto.DBTx))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -263,10 +263,10 @@ func (s *Service) resolveProviderSlug(ctx context.Context, dto AutoScoreDepositD
 	}
 
 	for _, provider := range s.GetAllActiveProviders() {
-		if _, err := s.st.AmlUserKeys().GetServiceCredentials(ctx, dto.UserID, provider.Slug); err != nil {
+		if _, err := s.st.AmlUserKeys(repos.WithTx(dto.DBTx)).GetServiceCredentials(ctx, dto.UserID, provider.Slug); err != nil {
 			continue
 		}
-		if _, err := s.st.AmlSupportedAssets().GetBySlugAndCurrencyID(ctx, dto.CurrencyID, provider.Slug); err != nil {
+		if _, err := s.st.AmlSupportedAssets(repos.WithTx(dto.DBTx)).GetBySlugAndCurrencyID(ctx, dto.CurrencyID, provider.Slug); err != nil {
 			continue
 		}
 		return provider.Slug, nil

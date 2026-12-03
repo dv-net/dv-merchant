@@ -10,8 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - feat: `GET /v1/dv-admin/console/owner-data` reads the linked account from the identity service (`GET /user`). `owner_id` stays the processing owner id. The identity user id is `identity_uuid`. `balance` and `telegram` are copied from the profile. The old `api.dv.net/owner-data` call is not used
 - feat: link a cloud account with an email code (`POST /v1/dv-admin/console/cloud-account/request-code`, `POST /v1/dv-admin/console/cloud-account/confirm`); `GET /v1/dv-admin/console/owner-data` is authorized only for that session. Identity service URL is `oauth.base_url` / `MERCHANT_OAUTH_BASE_URL` (default `https://gw.dv.net/id`)
 
+## [0.9.35]
+- fix: the backend IP is now taken from the server's default network interface
+- fix: simultaneous callbacks no longer exhaust the DB connection pool and hang
+- fix: the service no longer hangs on shutdown while DB connections are stuck; a second signal terminates the process
+
 ## [0.9.34]
 - feat: implement password expiration handling and change
+- fix: enhance retry logic for insufficient balance errors
 
 ## [0.9.33]
 - feat: `GET /v1/dv-admin/aml/history` returns the checked transaction (`transaction_id`, `tx_hash`, `amount`, `amount_usd`, `currency_id`) and the payer `email` from the wallet; new `status` filter (`pending`, `success`, `failed`)

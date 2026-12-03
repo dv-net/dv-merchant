@@ -1,6 +1,6 @@
 package responses
 
-type Result[T InitAuthResponse | InitOwnerTgResponse | CheckMyIPResponse | []RatesResponse] struct {
+type Result[T InitAuthResponse | InitOwnerTgResponse | []RatesResponse] struct {
 	Data    T      `json:"data"`
 	Message string `json:"message"`
 }

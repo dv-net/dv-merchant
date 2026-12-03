@@ -18,6 +18,8 @@ import (
 	"github.com/dv-net/mx/ops"
 )
 
+const storageCloseTimeout = 5 * time.Second
+
 func Run(ctx context.Context, conf *config.Config, l logger.Logger, currentAppVersion, commitHash string) error {
 	lg := l
 
@@ -27,7 +29,7 @@ func Run(ctx context.Context, conf *config.Config, l logger.Logger, currentAppVe
 		return err
 	}
 	defer func() {
-		if storageCloseErr := st.Close(); storageCloseErr != nil {
+		if storageCloseErr := closeWithTimeout(st.Close, storageCloseTimeout); storageCloseErr != nil {
 			lg.Errorw("storage close error", "error", storageCloseErr)
 		}
 	}()
@@ -89,17 +91,24 @@ func shutdown(ctx context.Context, timeout time.Duration, srv *server.Server, st
 	defer cancel()
 	stopWorkers()
 
+	done := make(chan struct{})
+	go func() {
+		workersWG.Wait()
+		close(done)
+	}()
+
 	var shutdownErr error
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		lg.Errorw("http server shutdown error", "error", err)
 		shutdownErr = fmt.Errorf("server shutdown: %w", err)
 	}
 
-	done := make(chan struct{})
-	go func() {
-		workersWG.Wait()
-		close(done)
-	}()
+	select {
+	case <-done:
+		lg.Info("background workers stopped")
+		return shutdownErr
+	default:
+	}
 
 	select {
 	case <-done:
@@ -109,4 +118,19 @@ func shutdown(ctx context.Context, timeout time.Duration, srv *server.Server, st
 	}
 
 	return shutdownErr
+}
+
+func closeWithTimeout(closeFn func() error, timeout time.Duration) error {
+	errCh := make(chan error, 1)
+	go func() { errCh <- closeFn() }()
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+
+	select {
+	case err := <-errCh:
+		return err
+	case <-timer.C:
+		return fmt.Errorf("not closed in %s", timeout)
+	}
 }
