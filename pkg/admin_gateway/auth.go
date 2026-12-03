@@ -40,7 +40,7 @@ func (s *Service) UnlinkOwnerTg(ctx context.Context, ownerID uuid.UUID, ownerTok
 		return admin_errors.ErrPrepareRequest
 	}
 
-	_, err = s.sendRequest(ctx, MethodRequestUnlinkCode, http.MethodPost, encodedReq, map[string]string{
+	_, err = s.sendRequest(ctx, MethodRequestUnlinkCode, encodedReq, map[string]string{
 		headerAuthorization: "Bearer " + ownerToken,
 	})
 	if err != nil {
@@ -61,7 +61,7 @@ func (s *Service) ConfirmUnlinkTg(ctx context.Context, code, ownerToken string) 
 		return admin_errors.ErrPrepareRequest
 	}
 
-	_, err = s.sendRequest(ctx, MethodRequestUnlinkTg, http.MethodPost, encodedReq, map[string]string{
+	_, err = s.sendRequest(ctx, MethodRequestUnlinkTg, encodedReq, map[string]string{
 		headerAuthorization: "Bearer " + ownerToken,
 	})
 	if err != nil {
@@ -81,7 +81,7 @@ func (s *Service) GetAuthCode(ctx context.Context, req admin_requests.InitAuthRe
 		return nil, admin_errors.ErrPrepareRequest
 	}
 
-	resp, err := s.sendRequest(ctx, MethodRequestOwnerAuth, http.MethodPost, encodedReq, nil)
+	resp, err := s.sendRequest(ctx, MethodRequestOwnerAuth, encodedReq, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +95,7 @@ func (s *Service) GetAuthCode(ctx context.Context, req admin_requests.InitAuthRe
 }
 
 func (s *Service) InitOwnerTg(ctx context.Context, ownerToken string) (*admin_responses.InitOwnerTgResponse, error) {
-	resp, err := s.sendRequest(ctx, MethodRequestOwnerInitTg, http.MethodPost, nil, map[string]string{
+	resp, err := s.sendRequest(ctx, MethodRequestOwnerInitTg, nil, map[string]string{
 		headerAuthorization: "Bearer " + ownerToken,
 	})
 	if err != nil {

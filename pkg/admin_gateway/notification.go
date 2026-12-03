@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
 
 	admin_errors "github.com/dv-net/dv-merchant/pkg/admin_gateway/errors"
 	admin_requests "github.com/dv-net/dv-merchant/pkg/admin_gateway/requests"
@@ -44,7 +43,7 @@ func (s *Service) SendUserVerification(ctx context.Context, notification admin_r
 		return admin_errors.ErrPrepareRequest
 	}
 
-	_, err = s.sendRequest(ctx, MethodAccountConfirmation, http.MethodPost, encodedReq, nil)
+	_, err = s.sendRequest(ctx, MethodAccountConfirmation, encodedReq, nil)
 	return err
 }
 
@@ -54,7 +53,7 @@ func (s *Service) SendUserRegistration(ctx context.Context, notification admin_r
 		return admin_errors.ErrPrepareRequest
 	}
 
-	_, err = s.sendRequest(ctx, MethodAccountConfirmed, http.MethodPost, encodedReq, nil)
+	_, err = s.sendRequest(ctx, MethodAccountConfirmed, encodedReq, nil)
 	return err
 }
 
@@ -64,7 +63,7 @@ func (s *Service) SendUserPasswordReset(ctx context.Context, notification admin_
 		return admin_errors.ErrPrepareRequest
 	}
 
-	_, err = s.sendRequest(ctx, MethodUserPasswordReset, http.MethodPost, encodedReq, nil)
+	_, err = s.sendRequest(ctx, MethodUserPasswordReset, encodedReq, nil)
 	return err
 }
 
@@ -74,7 +73,7 @@ func (s *Service) SendUserForgotPassword(ctx context.Context, notification admin
 		return admin_errors.ErrPrepareRequest
 	}
 
-	_, err = s.sendRequest(ctx, MethodUserPasswordResetting, http.MethodPost, encodedReq, nil)
+	_, err = s.sendRequest(ctx, MethodUserPasswordResetting, encodedReq, nil)
 	return err
 }
 
@@ -84,7 +83,7 @@ func (s *Service) SendUserEmailReset(ctx context.Context, notification admin_req
 		return admin_errors.ErrPrepareRequest
 	}
 
-	_, err = s.sendRequest(ctx, MethodNotificationEmailResetting, http.MethodPost, encodedReq, nil)
+	_, err = s.sendRequest(ctx, MethodNotificationEmailResetting, encodedReq, nil)
 	return err
 }
 
@@ -94,7 +93,7 @@ func (s *Service) SendExternalWalletRequested(ctx context.Context, notification 
 		return admin_errors.ErrPrepareRequest
 	}
 
-	_, err = s.sendRequest(ctx, MethodClientTopUpWallets, http.MethodPost, encodedReq, nil)
+	_, err = s.sendRequest(ctx, MethodClientTopUpWallets, encodedReq, nil)
 	return err
 }
 
@@ -108,7 +107,7 @@ func (s *Service) SendRefundVerificationCode(ctx context.Context, notification a
 		return admin_errors.ErrPrepareRequest
 	}
 
-	_, err = s.sendRequest(ctx, MethodRefundVerificationCode, http.MethodPost, encodedReq, nil)
+	_, err = s.sendRequest(ctx, MethodRefundVerificationCode, encodedReq, nil)
 	return err
 }
 
