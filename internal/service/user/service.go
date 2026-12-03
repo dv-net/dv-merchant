@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"time"
 
 	"github.com/dv-net/dv-merchant/internal/config"
 	"github.com/dv-net/dv-merchant/internal/models"
@@ -20,6 +22,7 @@ import (
 	"github.com/dv-net/dv-merchant/pkg/admin_gateway"
 	admin_requests "github.com/dv-net/dv-merchant/pkg/admin_gateway/requests"
 	"github.com/dv-net/dv-merchant/pkg/logger"
+	"github.com/dv-net/dv-merchant/pkg/oauth"
 	"github.com/dv-net/dv-merchant/pkg/otp"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -40,7 +43,9 @@ type IUser interface { //nolint:interfacebloat
 	AcceptInvite(ctx context.Context, email, token, password string) error
 	UpdateRate(ctx context.Context, user *models.User, source models.RateSource, scale decimal.Decimal) error
 	InitOwnerRegistration(ctx context.Context, user *models.User) (link string, err error)
-	GetOwnerDataFromAdmin(ctx context.Context, user *models.User) (OwnerData, error)
+	GetOwnerData(ctx context.Context, user *models.User) (OwnerData, error)
+	RequestCloudEmailCode(ctx context.Context, user *models.User, email string) error
+	ConfirmCloudEmailCode(ctx context.Context, user *models.User, email, code string) error
 	GenerateTgLink(ctx context.Context, user *models.User) (string, error)
 }
 
@@ -55,6 +60,11 @@ type Service struct {
 	settingsService     setting.ISettingService
 	dvAuth              admin_gateway.IOwner
 	otpSvc              *otp.Service
+	identity            identityAPI
+	locks               advisoryLocker
+	install             installationStore
+	tokens              oauthTokenStore
+	clock               func() time.Time
 }
 
 const PageSize = 10
@@ -73,7 +83,7 @@ func New(
 	dvAuth admin_gateway.IOwner,
 	otpSvc *otp.Service,
 ) *Service {
-	return &Service{
+	svc := &Service{
 		cfg:                 cfg,
 		storage:             storage,
 		storeService:        storeService,
@@ -85,6 +95,8 @@ func New(
 		dvAuth:              dvAuth,
 		otpSvc:              otpSvc,
 	}
+	svc.initCloud()
+	return svc
 }
 
 func (s *Service) GetAllUsers(ctx context.Context, page int32) ([]*models.User, error) {
@@ -307,31 +319,32 @@ func (s *Service) InitOwnerRegistration(ctx context.Context, user *models.User) 
 	return resp.Link, nil
 }
 
-func (s *Service) GetOwnerDataFromAdmin(ctx context.Context, user *models.User) (OwnerData, error) {
-	if !user.DvnetToken.Valid {
+func (s *Service) GetOwnerData(ctx context.Context, user *models.User) (OwnerData, error) {
+	token, err := s.cloudAccess(ctx, user.ID)
+	if errors.Is(err, ErrCloudNotLinked) {
 		return OwnerData{}, nil
 	}
-
-	ctx, err := s.prepareDvNetContext(ctx)
 	if err != nil {
 		return OwnerData{}, err
 	}
 
-	res, err := s.dvAuth.GetOwnerData(ctx, user.DvnetToken.String)
-	if errors.Is(err, admin_gateway.ErrUnauthenticated) {
-		return OwnerData{}, nil
-	}
-
+	account, err := s.identity.CurrentUser(ctx, token)
 	if err != nil {
-		return OwnerData{}, err
+		var status *oauth.StatusError
+		if errors.As(err, &status) && status.Status == http.StatusUnauthorized {
+			return OwnerData{}, nil
+		}
+		s.logCloud("load cloud account", err)
+		return OwnerData{}, ErrCloudUnavailable
 	}
 
 	return OwnerData{
 		IsAuthorized: true,
-		Balance:      res.Balance,
+		Balance:      account.Balance,
 		OwnerID:      user.ProcessingOwnerID.UUID.String(),
-		Telegram:     res.Telegram,
-	}, err
+		IdentityUUID: account.UUID.String(),
+		Telegram:     account.Telegram,
+	}, nil
 }
 
 func (s *Service) sendUserEmailConfirmation(ctx context.Context, usr models.User, code int) {
@@ -356,15 +369,4 @@ func (s *Service) prepareDvNetContext(ctx context.Context) (context.Context, err
 	}
 
 	return admin_gateway.PrepareServiceContext(ctx, adminSecret.Value, clID.Value), nil
-}
-
-func (s *Service) ensureDVAuthDataValid(user *models.User) error {
-	if !user.DvnetToken.Valid {
-		return ErrDvTokenNotSet
-	}
-	if !user.ProcessingOwnerID.Valid {
-		return ErrOwnerIDIsNotSet
-	}
-
-	return nil
 }

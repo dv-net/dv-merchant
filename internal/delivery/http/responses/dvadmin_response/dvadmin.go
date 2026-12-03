@@ -12,5 +12,6 @@ type OwnerData struct {
 	IsAuthorized bool            `json:"is_authorized"`
 	Balance      decimal.Decimal `json:"balance"`
 	OwnerID      string          `json:"owner_id"`
+	IdentityUUID string          `json:"identity_uuid"`
 	Telegram     *string         `json:"telegram"`
 } //	@name	OwnerData

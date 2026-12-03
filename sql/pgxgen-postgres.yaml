@@ -905,6 +905,9 @@ schemas:
               skip_columns:
                 - id
                 - updated_at
+                - oauth_access_token
+                - oauth_refresh_token
+                - oauth_access_expires_at
               column_values:
                 created_at: now()
                 password_changed_at: now()
@@ -935,6 +938,9 @@ schemas:
                 - rate_scale
                 - deleted_at
                 - created_at
+                - oauth_access_token
+                - oauth_refresh_token
+                - oauth_access_expires_at
               column_values:
                 updated_at: now()
       wallet_addresses:

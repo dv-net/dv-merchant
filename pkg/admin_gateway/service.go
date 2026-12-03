@@ -36,11 +36,10 @@ func New(baseURL string, appVersion string, log logger.Logger, logStatus bool) *
 func (s *Service) sendRequest(
 	ctx context.Context,
 	apiMethod string,
-	httpMethod string,
 	body []byte,
 	customHeaders map[string]string,
 ) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, httpMethod, s.baseURL+apiMethod, bytes.NewBuffer(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.baseURL+apiMethod, bytes.NewBuffer(body))
 	if err != nil {
 		return nil, fmt.Errorf("prepare request: %w", err)
 	}
@@ -62,7 +61,7 @@ func (s *Service) sendRequest(
 	}
 	if s.logStatus {
 		s.log.Infoln("[DV-API]: Sending request",
-			"method", httpMethod,
+			"method", http.MethodPost,
 			"url", s.baseURL+apiMethod,
 			"headers", req.Header,
 			"body", string(body),

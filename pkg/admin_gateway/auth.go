@@ -18,7 +18,6 @@ const (
 	MethodRequestOwnerInitTg = "/telegram/link-generation"
 	MethodRequestUnlinkTg    = "/telegram/unlink-account"
 	MethodRequestUnlinkCode  = "/telegram/unlink/code"
-	MethodGetOwnerBalance    = "/owner-data"
 
 	headerAuthorization = "Authorization"
 )
@@ -27,7 +26,6 @@ var ErrUnauthenticated = errors.New("unauthenticated")
 
 type IOwner interface {
 	GetAuthCode(ctx context.Context, req admin_requests.InitAuthRequest) (*admin_responses.InitAuthResponse, error)
-	GetOwnerData(ctx context.Context, token string) (*admin_responses.OwnerDataResponse, error)
 	InitOwnerTg(ctx context.Context, ownerToken string) (*admin_responses.InitOwnerTgResponse, error)
 	ConfirmUnlinkTg(ctx context.Context, code, ownerToken string) error
 	UnlinkOwnerTg(ctx context.Context, ownerID uuid.UUID, ownerToken string) error
@@ -42,7 +40,7 @@ func (s *Service) UnlinkOwnerTg(ctx context.Context, ownerID uuid.UUID, ownerTok
 		return admin_errors.ErrPrepareRequest
 	}
 
-	_, err = s.sendRequest(ctx, MethodRequestUnlinkCode, http.MethodPost, encodedReq, map[string]string{
+	_, err = s.sendRequest(ctx, MethodRequestUnlinkCode, encodedReq, map[string]string{
 		headerAuthorization: "Bearer " + ownerToken,
 	})
 	if err != nil {
@@ -63,7 +61,7 @@ func (s *Service) ConfirmUnlinkTg(ctx context.Context, code, ownerToken string) 
 		return admin_errors.ErrPrepareRequest
 	}
 
-	_, err = s.sendRequest(ctx, MethodRequestUnlinkTg, http.MethodPost, encodedReq, map[string]string{
+	_, err = s.sendRequest(ctx, MethodRequestUnlinkTg, encodedReq, map[string]string{
 		headerAuthorization: "Bearer " + ownerToken,
 	})
 	if err != nil {
@@ -83,7 +81,7 @@ func (s *Service) GetAuthCode(ctx context.Context, req admin_requests.InitAuthRe
 		return nil, admin_errors.ErrPrepareRequest
 	}
 
-	resp, err := s.sendRequest(ctx, MethodRequestOwnerAuth, http.MethodPost, encodedReq, nil)
+	resp, err := s.sendRequest(ctx, MethodRequestOwnerAuth, encodedReq, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -96,28 +94,8 @@ func (s *Service) GetAuthCode(ctx context.Context, req admin_requests.InitAuthRe
 	return &preparedResp.Data, nil
 }
 
-func (s *Service) GetOwnerData(ctx context.Context, token string) (*admin_responses.OwnerDataResponse, error) {
-	resp, err := s.sendRequest(ctx, MethodGetOwnerBalance, http.MethodGet, nil, map[string]string{
-		headerAuthorization: "Bearer " + token,
-	})
-	if err != nil {
-		if reqErr, ok := errors.AsType[*admin_errors.RequestFailedError](err); ok && reqErr.StatusCode == http.StatusUnauthorized {
-			err = ErrUnauthenticated
-		}
-
-		return nil, err
-	}
-
-	preparedResp := &admin_responses.Result[admin_responses.OwnerDataResponse]{}
-	if err := json.Unmarshal(resp, preparedResp); err != nil {
-		return nil, err
-	}
-
-	return &preparedResp.Data, nil
-}
-
 func (s *Service) InitOwnerTg(ctx context.Context, ownerToken string) (*admin_responses.InitOwnerTgResponse, error) {
-	resp, err := s.sendRequest(ctx, MethodRequestOwnerInitTg, http.MethodPost, nil, map[string]string{
+	resp, err := s.sendRequest(ctx, MethodRequestOwnerInitTg, nil, map[string]string{
 		headerAuthorization: "Bearer " + ownerToken,
 	})
 	if err != nil {

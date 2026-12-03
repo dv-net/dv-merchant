@@ -14,6 +14,7 @@ import (
 type Querier interface {
 	ChangeEmail(ctx context.Context, arg ChangeEmailParams) error
 	ChangePassword(ctx context.Context, arg ChangePasswordParams) (*models.User, error)
+	ClearOAuthTokens(ctx context.Context, id uuid.UUID) error
 	ClearTwoFactorResetExpiresAt(ctx context.Context, id uuid.UUID) error
 	Create(ctx context.Context, arg CreateParams) (*models.User, error)
 	Delete(ctx context.Context, id uuid.UUID) error
@@ -22,7 +23,9 @@ type Querier interface {
 	GetAllWithExchangeEnabled(ctx context.Context) ([]*models.User, error)
 	GetByEmail(ctx context.Context, email string) (*models.User, error)
 	GetByID(ctx context.Context, id uuid.UUID) (*models.User, error)
+	GetOAuthTokens(ctx context.Context, id uuid.UUID) (*GetOAuthTokensRow, error)
 	GetUnverifed(ctx context.Context) ([]*models.User, error)
+	SaveOAuthTokens(ctx context.Context, arg SaveOAuthTokensParams) error
 	SetEmail(ctx context.Context, arg SetEmailParams) error
 	Update(ctx context.Context, arg UpdateParams) (*models.User, error)
 	UpdateBanned(ctx context.Context, arg UpdateBannedParams) (*models.User, error)
