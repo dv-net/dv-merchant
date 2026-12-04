@@ -147,8 +147,10 @@ func (s *Service) CreateClient(ctx context.Context, callbackURL string, backendA
 	if _, err := s.settingService.SetRootSetting(ctx, setting.ProcessingClientID, clientResponse.Msg.ClientId); err != nil {
 		return nil, fmt.Errorf("setting client_id url: %w", err)
 	}
-	if _, err := s.settingService.SetRootSetting(ctx, setting.DvAdminSecretKey, clientResponse.Msg.AdminSecretKey); err != nil {
-		return nil, fmt.Errorf("setting admin_secret: %w", err)
+	if clientResponse.Msg.AdminSecretKey != "" {
+		if _, err := s.settingService.SetRootSetting(ctx, setting.DvAdminSecretKey, clientResponse.Msg.AdminSecretKey); err != nil {
+			return nil, fmt.Errorf("setting admin_secret: %w", err)
+		}
 	}
 
 	return s.ProcessingSettings(ctx)
