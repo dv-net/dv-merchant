@@ -150,4 +150,8 @@ func (s *cloudUserStub) GetOwnerData(context.Context, *models.User) (user.OwnerD
 	return user.OwnerData{}, nil
 }
 
+func (s *cloudUserStub) GetTopUpAddresses(context.Context, *models.User) ([]user.TopUpAddress, error) {
+	return []user.TopUpAddress{}, nil
+}
+
 var _ user.IUser = (*cloudUserStub)(nil)

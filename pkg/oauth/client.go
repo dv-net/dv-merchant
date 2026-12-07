@@ -62,6 +62,12 @@ type User struct {
 	Telegram *string         `json:"telegram"`
 }
 
+type TopUpAddress struct {
+	CurrencyID string `json:"currency_id"`
+	Blockchain string `json:"blockchain"`
+	Address    string `json:"address"`
+}
+
 func (c *Client) CreateInstallation(ctx context.Context) (InstallationClient, error) {
 	var out struct {
 		UUID         string `json:"uuid"`
@@ -112,6 +118,17 @@ func (c *Client) CurrentUser(ctx context.Context, accessToken string) (User, err
 	}
 	if out.UUID == uuid.Nil {
 		return User{}, fmt.Errorf("identity service returned an empty user")
+	}
+	return out, nil
+}
+
+func (c *Client) TopUpAddresses(ctx context.Context, accessToken string) ([]TopUpAddress, error) {
+	var out []TopUpAddress
+	if err := c.do(ctx, http.MethodGet, "/user/top-up-addresses", accessToken, nil, &out); err != nil {
+		return nil, err
+	}
+	if out == nil {
+		out = []TopUpAddress{}
 	}
 	return out, nil
 }

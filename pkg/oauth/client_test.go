@@ -129,6 +129,55 @@ func TestCurrentUserRejectsBadUUID(t *testing.T) {
 	}
 }
 
+func TestTopUpAddresses(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		want []TopUpAddress
+	}{
+		{
+			name: "filled",
+			body: `{"success":true,"data":[{"currency_id":"USDT.Tron","blockchain":"tron","address":"TAddress"}]}`,
+			want: []TopUpAddress{{CurrencyID: "USDT.Tron", Blockchain: "tron", Address: "TAddress"}},
+		},
+		{
+			name: "empty",
+			body: `{"success":true,"data":[]}`,
+			want: []TopUpAddress{},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.Equal(t, http.MethodGet, r.Method)
+				require.Equal(t, "/user/top-up-addresses", r.URL.Path)
+				require.Equal(t, "Bearer access-token", r.Header.Get("Authorization"))
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			t.Cleanup(srv.Close)
+
+			got, err := New(srv.URL, 0).TopUpAddresses(context.Background(), "access-token")
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestTopUpAddressesRejectsFailure(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "do-not-keep", http.StatusBadGateway)
+	}))
+	t.Cleanup(srv.Close)
+
+	_, err := New(srv.URL, 0).TopUpAddresses(context.Background(), "access-token")
+	var status *StatusError
+	require.ErrorAs(t, err, &status)
+	require.Equal(t, http.StatusBadGateway, status.Status)
+	require.NotContains(t, err.Error(), "do-not-keep")
+	require.NotContains(t, err.Error(), "access-token")
+}
+
 func TestRefresh(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, "/auth/refresh", r.URL.Path)

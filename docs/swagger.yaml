@@ -2616,6 +2616,17 @@ definitions:
       message:
         type: string
     type: object
+  JSONResponse-array_TopUpAddress:
+    properties:
+      code:
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/TopUpAddress'
+        type: array
+      message:
+        type: string
+    type: object
   JSONResponse-array_UserNotificationResponse:
     properties:
       code:
@@ -2911,10 +2922,10 @@ definitions:
     properties:
       balance:
         type: number
-      is_authorized:
-        type: boolean
       identity_uuid:
         type: string
+      is_authorized:
+        type: boolean
       owner_id:
         type: string
       telegram:
@@ -3971,6 +3982,15 @@ definitions:
       icon:
         $ref: '#/definitions/CurrencyIcon'
       name:
+        type: string
+    type: object
+  TopUpAddress:
+    properties:
+      address:
+        type: string
+      blockchain:
+        type: string
+      currency_id:
         type: string
     type: object
   TransactionAmlCheckResponse:
@@ -6069,6 +6089,25 @@ paths:
       summary: Get system information
       tags:
       - System
+  /v1/dv-admin/console/top-up-addresses:
+    get:
+      description: Reads the linked identity account wallet from the gateway. The
+        list is not stored. Call this when the user is about to top up, not on the
+        account card refresh
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/JSONResponse-array_TopUpAddress'
+        "400":
+          description: Account is not linked or the gateway did not answer
+          schema:
+            $ref: '#/definitions/APIErrors'
+      summary: Get balance top-up addresses
+      tags:
+      - DVnet
   /v1/dv-admin/currencies:
     get:
       consumes:
