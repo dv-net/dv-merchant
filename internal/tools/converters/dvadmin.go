@@ -14,3 +14,15 @@ func FromAdminOwnerDataToResponse(dto user.OwnerData) dvadmin_response.OwnerData
 		IdentityUUID: dto.IdentityUUID,
 	}
 }
+
+func FromTopUpAddressesToResponse(rows []user.TopUpAddress) []dvadmin_response.TopUpAddress {
+	addresses := make([]dvadmin_response.TopUpAddress, 0, len(rows))
+	for _, row := range rows {
+		addresses = append(addresses, dvadmin_response.TopUpAddress{
+			CurrencyID: row.CurrencyID,
+			Blockchain: row.Blockchain,
+			Address:    row.Address,
+		})
+	}
+	return addresses
+}

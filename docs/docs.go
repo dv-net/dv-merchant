@@ -1278,6 +1278,32 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/dv-admin/console/top-up-addresses": {
+            "get": {
+                "description": "Reads the linked identity account wallet from the gateway. The list is not stored. Call this when the user is about to top up, not on the account card refresh",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "DVnet"
+                ],
+                "summary": "Get balance top-up addresses",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/JSONResponse-array_TopUpAddress"
+                        }
+                    },
+                    "400": {
+                        "description": "Account is not linked or the gateway did not answer",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/dv-admin/currencies": {
             "get": {
                 "security": [
@@ -16036,6 +16062,23 @@ const docTemplate = `{
                 }
             }
         },
+        "JSONResponse-array_TopUpAddress": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/TopUpAddress"
+                    }
+                },
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
         "JSONResponse-array_UserNotificationResponse": {
             "type": "object",
             "properties": {
@@ -16474,11 +16517,11 @@ const docTemplate = `{
                 "balance": {
                     "type": "number"
                 },
-                "is_authorized": {
-                    "type": "boolean"
-                },
                 "identity_uuid": {
                     "type": "string"
+                },
+                "is_authorized": {
+                    "type": "boolean"
                 },
                 "owner_id": {
                     "type": "string"
@@ -18037,6 +18080,20 @@ const docTemplate = `{
                     "$ref": "#/definitions/CurrencyIcon"
                 },
                 "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "TopUpAddress": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "blockchain": {
+                    "type": "string"
+                },
+                "currency_id": {
                     "type": "string"
                 }
             }
