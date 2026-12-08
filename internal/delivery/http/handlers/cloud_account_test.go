@@ -90,6 +90,7 @@ type cloudUserStub struct {
 	email      string
 	code       string
 	confirmErr error
+	settingErr error
 }
 
 func (s *cloudUserStub) ConfirmCloudEmailCode(_ context.Context, _ *models.User, email, code string) error {
@@ -103,7 +104,7 @@ func (s *cloudUserStub) RequestCloudEmailCode(context.Context, *models.User, str
 }
 
 func (s *cloudUserStub) SettingUpdate(context.Context, *models.User, user.SettingUpdateDTO) error {
-	return nil
+	return s.settingErr
 }
 
 func (s *cloudUserStub) GenerateTgLink(context.Context, *models.User) (string, error) {

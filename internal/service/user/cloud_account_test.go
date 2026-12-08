@@ -282,12 +282,14 @@ func TestTelegramLinkUsesCloudAccess(t *testing.T) {
 
 func testCloudService(identity *fakeIdentity, install *memInstall, tokens *memTokens, admin *recordingAdmin) *Service {
 	return &Service{
-		logger:   logger.New("test", mxlogger.Config{Level: "fatal"}),
-		identity: identity,
-		locks:    &memLock{},
-		install:  install,
-		tokens:   tokens,
-		dvAuth:   admin,
+		CloudAccount: &CloudAccount{
+			logger:   logger.New("test", mxlogger.Config{Level: "fatal"}),
+			identity: identity,
+			locks:    &memLock{},
+			install:  install,
+			tokens:   tokens,
+		},
+		dvAuth: admin,
 	}
 }
 
@@ -334,13 +336,21 @@ func (m *memInstall) Save(_ context.Context, _ lockedDB, clientUUID, clientSecre
 type memTokens struct {
 	mu      sync.Mutex
 	session oauthSession
+	byUser  map[uuid.UUID]oauthSession
+	getErr  error
 	saves   int
 	clears  int
 }
 
-func (m *memTokens) Get(context.Context, lockedDB, uuid.UUID) (oauthSession, error) {
+func (m *memTokens) Get(_ context.Context, _ lockedDB, id uuid.UUID) (oauthSession, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.getErr != nil {
+		return oauthSession{}, m.getErr
+	}
+	if m.byUser != nil {
+		return m.byUser[id], nil
+	}
 	return m.session, nil
 }
 
