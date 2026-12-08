@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- feat: in `dv_net` mode outbound mail goes to the notification gateway with the linked cloud account access token (`notification_gateway.base_url` / `MERCHANT_NOTIFICATION_GATEWAY_BASE_URL`, default `https://gw.dv.net/notifications`); enabling `dv_net` without a linked cloud account is rejected
 - fix: processing init does not store an empty admin secret when the processing client has none
 - feat: `GET /v1/dv-admin/console/owner-data` reads the linked account from the identity service (`GET /user`). `owner_id` stays the processing owner id. The identity user id is `identity_uuid`. `balance` and `telegram` are copied from the profile. The old `api.dv.net/owner-data` call is not used
 - feat: link a cloud account with an email code (`POST /v1/dv-admin/console/cloud-account/request-code`, `POST /v1/dv-admin/console/cloud-account/confirm`); `GET /v1/dv-admin/console/owner-data` is authorized only for that session. Identity service URL is `oauth.base_url` / `MERCHANT_OAUTH_BASE_URL` (default `https://gw.dv.net/id`)

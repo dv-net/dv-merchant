@@ -233,7 +233,7 @@ func (svc *Service) processQueue(ctx context.Context) {
 			svc.logger.Errorw("failed to increase attempts", "error", err, "id", notification.ID)
 		}
 
-		if res.IsExternal || res.IsSuccess || currentAttempt >= svc.maxRetries {
+		if res.IsSuccess || currentAttempt >= svc.maxRetries {
 			if deleteErr := svc.storage.NotificationSendQueue().Delete(ctx, notification.ID); deleteErr != nil {
 				svc.logger.Errorw("failed to delete notification queue job", "error", deleteErr)
 			}

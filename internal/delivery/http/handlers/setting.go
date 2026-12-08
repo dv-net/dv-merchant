@@ -61,6 +61,9 @@ func (h *Handler) createOrUpdateRootSetting(c fiber.Ctx) error {
 		Name:  request.Name,
 		Value: request.Value,
 	}); err != nil {
+		if errors.Is(err, user.ErrCloudNotLinked) {
+			return apierror.New().AddError(user.ErrCloudNotLinked).SetHttpCode(fiber.StatusBadRequest)
+		}
 		return apierror.New().AddError(errors.New("failed setting update")).SetHttpCode(fiber.StatusBadRequest)
 	}
 
