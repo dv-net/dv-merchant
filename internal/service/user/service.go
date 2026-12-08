@@ -5,23 +5,18 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"time"
 
-	"github.com/dv-net/dv-merchant/internal/config"
 	"github.com/dv-net/dv-merchant/internal/models"
 	"github.com/dv-net/dv-merchant/internal/service/notify"
-	"github.com/dv-net/dv-merchant/internal/service/permission"
 	"github.com/dv-net/dv-merchant/internal/service/processing"
 	"github.com/dv-net/dv-merchant/internal/service/setting"
 	"github.com/dv-net/dv-merchant/internal/service/store"
-	"github.com/dv-net/dv-merchant/internal/storage"
 	"github.com/dv-net/dv-merchant/internal/storage/repos"
 	"github.com/dv-net/dv-merchant/internal/storage/repos/repo_stores"
 	"github.com/dv-net/dv-merchant/internal/storage/repos/repo_users"
 	"github.com/dv-net/dv-merchant/internal/tools"
 	"github.com/dv-net/dv-merchant/pkg/admin_gateway"
 	admin_requests "github.com/dv-net/dv-merchant/pkg/admin_gateway/requests"
-	"github.com/dv-net/dv-merchant/pkg/logger"
 	"github.com/dv-net/dv-merchant/pkg/oauth"
 	"github.com/dv-net/dv-merchant/pkg/otp"
 	"github.com/google/uuid"
@@ -50,21 +45,12 @@ type IUser interface { //nolint:interfacebloat
 }
 
 type Service struct {
-	cfg                 *config.Config
-	storage             storage.IStorage
-	logger              logger.Logger
+	*CloudAccount
 	storeService        store.IStore
-	permissionService   permission.IPermission
 	processingService   processing.IProcessingOwner
 	notificationService notify.INotificationService
-	settingsService     setting.ISettingService
 	dvAuth              admin_gateway.IOwner
 	otpSvc              *otp.Service
-	identity            identityAPI
-	locks               advisoryLocker
-	install             installationStore
-	tokens              oauthTokenStore
-	clock               func() time.Time
 }
 
 const PageSize = 10
@@ -72,31 +58,21 @@ const PageSize = 10
 var _ IUser = (*Service)(nil)
 
 func New(
-	cfg *config.Config,
-	storage storage.IStorage,
+	account *CloudAccount,
 	storeService store.IStore,
-	permissionService permission.IPermission,
 	processingService processing.IProcessingOwner,
 	notificationService notify.INotificationService,
-	logger logger.Logger,
-	settingsService setting.ISettingService,
 	dvAuth admin_gateway.IOwner,
 	otpSvc *otp.Service,
 ) *Service {
-	svc := &Service{
-		cfg:                 cfg,
-		storage:             storage,
+	return &Service{
+		CloudAccount:        account,
 		storeService:        storeService,
-		permissionService:   permissionService,
 		processingService:   processingService,
 		notificationService: notificationService,
-		logger:              logger,
-		settingsService:     settingsService,
 		dvAuth:              dvAuth,
 		otpSvc:              otpSvc,
 	}
-	svc.initCloud()
-	return svc
 }
 
 func (s *Service) GetAllUsers(ctx context.Context, page int32) ([]*models.User, error) {

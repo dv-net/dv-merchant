@@ -1,0 +1,260 @@
+package external_sender
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/dv-net/dv-merchant/internal/models"
+	"github.com/dv-net/dv-merchant/internal/service/user"
+	"github.com/dv-net/dv-merchant/pkg/notification_gateway"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	mailToken       = "mail-token-991"
+	mailDestination = "owner@example.com"
+)
+
+func TestSendPostsEveryNotificationType(t *testing.T) {
+	types := allNotificationTypes()
+	require.Len(t, types, 17)
+
+	for _, typ := range types {
+		t.Run(typ.String(), func(t *testing.T) {
+			queueID := uuid.New()
+			params := map[string]any{"Language": "EN"}
+			if typ == models.NotificationTypeUserEmailReset {
+				params["new_email"] = "next@example.com"
+			}
+			encoded, err := json.Marshal(params)
+			require.NoError(t, err)
+
+			gateway := &fakeGateway{}
+			svc := New(gateway, &tokenProvider{token: mailToken})
+			err = svc.Send(t.Context(), models.NotificationSendQueue{
+				ID:          queueID,
+				Destination: mailDestination,
+				Type:        typ,
+				Parameters:  encoded,
+				Channel:     models.EmailDeliveryChannel,
+			})
+			require.NoError(t, err)
+			require.Equal(t, 1, gateway.calls)
+			require.Equal(t, mailToken, gateway.token)
+			require.Equal(t, queueID.String(), gateway.req.ExternalID)
+			require.Equal(t, emailChannel, gateway.req.Channel)
+			require.Equal(t, mailDestination, gateway.req.To)
+			require.Equal(t, "en", gateway.req.Locale)
+			require.Equal(t, typ.String(), gateway.req.Slug)
+			require.NotNil(t, gateway.req.Data)
+			if typ == models.NotificationTypeUserEmailReset {
+				require.Equal(t, "next@example.com", gateway.req.Data["new_email"])
+			}
+		})
+	}
+}
+
+func TestSendDoesNotCallGateway(t *testing.T) {
+	validParams := []byte(`{"language":"en"}`)
+	tests := []struct {
+		name           string
+		typ            models.NotificationType
+		params         []byte
+		destination    string
+		setDestination bool
+		provider       *tokenProvider
+		omitProvider   bool
+		omitGateway    bool
+		want           error
+		wantCalls      int
+	}{
+		{
+			name:      "unknown type",
+			typ:       "not_a_notification",
+			params:    validParams,
+			provider:  &tokenProvider{token: mailToken},
+			want:      errUnknownNotificationType,
+			wantCalls: 0,
+		},
+		{
+			name:           "empty destination",
+			typ:            models.NotificationTypeUserVerification,
+			params:         validParams,
+			setDestination: true,
+			provider:       &tokenProvider{token: mailToken},
+			want:           errDestinationEmpty,
+			wantCalls:      0,
+		},
+		{
+			name:           "blank destination",
+			typ:            models.NotificationTypeUserVerification,
+			params:         validParams,
+			destination:    "   ",
+			setDestination: true,
+			provider:       &tokenProvider{token: mailToken},
+			want:           errDestinationEmpty,
+			wantCalls:      0,
+		},
+		{
+			name:         "missing token provider",
+			typ:          models.NotificationTypeUserVerification,
+			params:       validParams,
+			omitProvider: true,
+			want:         errTokenProviderMissing,
+		},
+		{
+			name:      "cloud not linked",
+			typ:       models.NotificationTypeUserVerification,
+			params:    validParams,
+			provider:  &tokenProvider{err: user.ErrCloudNotLinked},
+			want:      user.ErrCloudNotLinked,
+			wantCalls: 1,
+		},
+		{
+			name:      "empty token",
+			typ:       models.NotificationTypeUserVerification,
+			params:    validParams,
+			provider:  &tokenProvider{token: "  "},
+			want:      errTokenEmpty,
+			wantCalls: 1,
+		},
+		{
+			name:        "missing gateway",
+			typ:         models.NotificationTypeUserVerification,
+			params:      validParams,
+			provider:    &tokenProvider{token: mailToken},
+			omitGateway: true,
+			want:        errGatewayMissing,
+			wantCalls:   1,
+		},
+		{
+			name:      "invalid locale",
+			typ:       models.NotificationTypeUserVerification,
+			params:    []byte(`{"language":"english"}`),
+			provider:  &tokenProvider{token: mailToken},
+			want:      errLocaleInvalid,
+			wantCalls: 0,
+		},
+		{
+			name:      "region locale",
+			typ:       models.NotificationTypeUserVerification,
+			params:    []byte(`{"language":"en-US"}`),
+			provider:  &tokenProvider{token: mailToken},
+			want:      errLocaleInvalid,
+			wantCalls: 0,
+		},
+		{
+			name:      "missing locale",
+			typ:       models.NotificationTypeUserVerification,
+			params:    []byte(`{"code":"1"}`),
+			provider:  &tokenProvider{token: mailToken},
+			want:      errLocaleMissing,
+			wantCalls: 0,
+		},
+		{
+			name:      "parameters not object",
+			typ:       models.NotificationTypeUserVerification,
+			params:    []byte(`["en"]`),
+			provider:  &tokenProvider{token: mailToken},
+			want:      errParametersNotObject,
+			wantCalls: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gateway := &fakeGateway{}
+			var senderGateway Gateway = gateway
+			if tt.omitGateway {
+				senderGateway = nil
+			}
+			var tokens CloudTokenProvider
+			if !tt.omitProvider {
+				tokens = tt.provider
+			}
+			svc := New(senderGateway, tokens)
+
+			destination := mailDestination
+			if tt.setDestination {
+				destination = tt.destination
+			}
+			err := svc.Send(t.Context(), models.NotificationSendQueue{
+				ID:          uuid.New(),
+				Destination: destination,
+				Type:        tt.typ,
+				Parameters:  tt.params,
+			})
+			require.ErrorIs(t, err, tt.want)
+			require.Equal(t, 0, gateway.calls)
+			if tt.provider != nil {
+				require.Equal(t, tt.wantCalls, tt.provider.calls)
+			}
+		})
+	}
+}
+
+func TestSendReturnsGatewayError(t *testing.T) {
+	gateway := &fakeGateway{err: &notification_gateway.StatusError{Status: 401, URL: "https://gw.example/notifications"}}
+	provider := &tokenProvider{token: mailToken}
+	svc := New(gateway, provider)
+
+	err := svc.Send(t.Context(), models.NotificationSendQueue{
+		ID:          uuid.New(),
+		Destination: mailDestination,
+		Type:        models.NotificationTypeUserVerification,
+		Parameters:  []byte(`{"language":"en"}`),
+	})
+	require.ErrorAs(t, err, new(*notification_gateway.StatusError))
+	require.Equal(t, 1, provider.calls)
+	require.Equal(t, 1, gateway.calls)
+	require.NotContains(t, err.Error(), mailToken)
+}
+
+func allNotificationTypes() []models.NotificationType {
+	return []models.NotificationType{
+		models.NotificationTypeUserVerification,
+		models.NotificationTypeUserRegistration,
+		models.NotificationTypeUserPasswordChanged,
+		models.NotificationTypeUserForgotPassword,
+		models.NotificationTypeTwoFactorAuthentication,
+		models.NotificationTypeExternalWalletRequested,
+		models.NotificationTypeUserInvite,
+		models.NotificationTypeUserEmailReset,
+		models.NotificationTypeUserEmailChange,
+		models.NotificationTypeUserAccessKeyChanged,
+		models.NotificationTypeUserAuthorizationFromNewDevice,
+		models.NotificationTypeUserRemindVerification,
+		models.NotificationTypeUserUpdateSetting,
+		models.NotificationTypeUserTestEmail,
+		models.NotificationTypeUserCryptoReceipt,
+		models.NotificationTypeRefundVerificationCode,
+		models.NotificationTypeDepositAMLBlocked,
+	}
+}
+
+type tokenProvider struct {
+	token string
+	err   error
+	calls int
+}
+
+func (p *tokenProvider) CloudAccessForMail(context.Context) (string, error) {
+	p.calls++
+	return p.token, p.err
+}
+
+type fakeGateway struct {
+	err   error
+	calls int
+	token string
+	req   notification_gateway.Request
+}
+
+func (f *fakeGateway) Send(_ context.Context, accessToken string, req notification_gateway.Request) error {
+	f.calls++
+	f.token = accessToken
+	f.req = req
+	return f.err
+}

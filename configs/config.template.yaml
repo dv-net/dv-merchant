@@ -125,3 +125,5 @@ auth:
   password_change_token_ttl: 15m0s
 oauth:
   base_url: https://gw.dv.net/id
+notification_gateway:
+  base_url: https://gw.dv.net/notifications
