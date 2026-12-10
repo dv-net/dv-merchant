@@ -146,6 +146,9 @@ func (s *service) SendRefund(ctx context.Context, ref *models.RefundRequest, tra
 	params := data.params
 	params.RequestID = transferID
 	params.TOTP = totp
+	if err := s.attachCloudDelegateAccess(ctx, data.user, &params); err != nil {
+		return nil, err
+	}
 
 	result, err := s.processing.FundsWithdrawal(ctx, params)
 	if err != nil {

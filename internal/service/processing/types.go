@@ -154,6 +154,9 @@ type FundsWithdrawalParams struct {
 	SourceTxHash *string
 	// TOTP is the owner's 2FA code: required for withdrawals, optional for refunds (skips the cooldown)
 	TOTP *string
+	// AccessToken is a fresh cloud OAuth token for a cloud delegate transfer.
+	// It is not stored on the merchant transfer.
+	AccessToken string
 }
 
 type TransferPurpose int

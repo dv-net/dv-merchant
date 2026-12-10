@@ -70,6 +70,7 @@ type service struct {
 	currencyService    currency.ICurrency
 	exRateService      exrate.IExRateSource
 	settings           setting.ISettingService
+	cloudTokens        cloudTokenSource
 }
 
 var _ IWithdrawService = (*service)(nil)
@@ -83,6 +84,7 @@ func New(
 	currencyService currency.ICurrency,
 	exRateService exrate.IExRateSource,
 	settingsSrv setting.ISettingService,
+	cloudTokens cloudTokenSource,
 ) IWithdrawService {
 	return &service{
 		transfersInProcess: blockchainsInProcess{
@@ -97,6 +99,7 @@ func New(
 		currencyService:  currencyService,
 		exRateService:    exRateService,
 		settings:         settingsSrv,
+		cloudTokens:      cloudTokens,
 	}
 }
 
@@ -416,6 +419,9 @@ func (s *service) initializeTransfer(
 	}
 	// TODO make kind optional for any blockchain
 	s.applyTronTransferKind(ctx, user, &params)
+	if err := s.attachCloudDelegateAccess(ctx, user, &params); err != nil {
+		return nil, err
+	}
 
 	var errMessage *string
 
