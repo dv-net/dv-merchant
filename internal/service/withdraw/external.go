@@ -14,6 +14,7 @@ import (
 	"github.com/dv-net/dv-merchant/internal/models"
 	"github.com/dv-net/dv-merchant/internal/service/processing"
 	"github.com/dv-net/dv-merchant/internal/service/setting"
+	"github.com/dv-net/dv-merchant/internal/service/user"
 	"github.com/dv-net/dv-merchant/internal/storage/repos/repo_transfers"
 )
 
@@ -93,6 +94,9 @@ func (s *service) WithdrawToExternal(ctx context.Context, user *models.User, dto
 	}
 
 	s.applyTronTransferKind(ctx, user, &params)
+	if err := s.attachCloudDelegateAccess(ctx, user, &params); err != nil {
+		return nil, err
+	}
 
 	var message *string
 	if _, err := s.processing.FundsWithdrawal(ctx, params); err != nil {
@@ -143,6 +147,30 @@ func (s *service) applyTronTransferKind(ctx context.Context, user *models.User, 
 	}
 
 	params.Kind = new(tronTransferType.Value)
+}
+
+// cloudTokenSource loads a fresh cloud OAuth access token for resource-manager orders.
+type cloudTokenSource interface {
+	CloudAccessToken(ctx context.Context, user *models.User) (string, error)
+}
+
+// attachCloudDelegateAccess sets the cloud access token when the transfer kind is cloud delegate.
+// A missing cloud session fails the withdrawal instead of sending an empty token.
+func (s *service) attachCloudDelegateAccess(ctx context.Context, account *models.User, params *processing.FundsWithdrawalParams) error {
+	if params == nil || params.Kind == nil || *params.Kind != string(setting.TransferByCloudDelegate) {
+		return nil
+	}
+
+	token, err := s.cloudTokens.CloudAccessToken(ctx, account)
+	if err != nil {
+		return err
+	}
+	if token == "" {
+		return user.ErrCloudNotLinked
+	}
+
+	params.AccessToken = token
+	return nil
 }
 
 // resolveExternalWithdrawalError returns the error converted for the admin when processing certainly

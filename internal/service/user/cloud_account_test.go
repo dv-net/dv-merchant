@@ -280,6 +280,30 @@ func TestTelegramLinkUsesCloudAccess(t *testing.T) {
 	require.Equal(t, []string{access}, admin.tokens)
 }
 
+func TestCloudAccessTokenUsesStoredSession(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	access := unsignedJWT(now.Add(10 * time.Minute).Unix())
+	identity := &fakeIdentity{}
+	tokens := &memTokens{session: oauthSession{Access: access, Refresh: "refresh", ExpiresAt: now.Add(10 * time.Minute)}}
+	svc := testCloudService(identity, &memInstall{}, tokens, &recordingAdmin{})
+	svc.clock = func() time.Time { return now }
+
+	token, err := svc.CloudAccessToken(context.Background(), &models.User{ID: uuid.New()})
+	require.NoError(t, err)
+	require.Equal(t, access, token)
+	require.Equal(t, 0, identity.refreshCalls)
+}
+
+func TestCloudAccessTokenRequiresLinkedSession(t *testing.T) {
+	svc := testCloudService(&fakeIdentity{}, &memInstall{}, &memTokens{}, &recordingAdmin{})
+
+	_, err := svc.CloudAccessToken(context.Background(), nil)
+	require.ErrorIs(t, err, ErrCloudNotLinked)
+
+	_, err = svc.CloudAccessToken(context.Background(), &models.User{ID: uuid.New()})
+	require.ErrorIs(t, err, ErrCloudNotLinked)
+}
+
 func testCloudService(identity *fakeIdentity, install *memInstall, tokens *memTokens, admin *recordingAdmin) *Service {
 	return &Service{
 		logger:   logger.New("test", mxlogger.Config{Level: "fatal"}),

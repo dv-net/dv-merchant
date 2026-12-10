@@ -232,7 +232,7 @@ func NewServices(
 	adminService := admin.New(conf, storage, logger, permissionService, userService, notificationService)
 
 	authService := auth.New(conf, logger, storage, userService, userService, notificationService, settingService, walletService, otpSvc)
-	withdrawService := withdraw.New(storage, logger, processingService, processingService, currConvService, currencyService, exrateService, settingService)
+	withdrawService := withdraw.New(storage, logger, processingService, processingService, currConvService, currencyService, exrateService, settingService, userService)
 	updaterClient, _ := updater.NewClient(logger, conf)
 	upd := updater.New(logger, conf, processingService, appVersion)
 	analyticsService := analytics.NewService(storage, cache, settingService, adminSvc, processingService, updaterClient, appVersion, commitHash)
