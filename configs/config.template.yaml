@@ -125,3 +125,8 @@ auth:
   password_change_token_ttl: 15m0s
 oauth:
   base_url: https://gw.dv.net/id
+malicious_request:
+  key_prefix: dv-merchant
+  office_ips: []
+  excluded_path_prefixes:
+    - /ping
