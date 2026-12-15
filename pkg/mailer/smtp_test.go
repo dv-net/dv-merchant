@@ -2,6 +2,7 @@ package mailer
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"strings"
@@ -31,7 +32,7 @@ func (*testSession) Rcpt(to string, _ *smtp.RcptOptions) error {
 
 func startTestServer(t *testing.T) string {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +62,7 @@ func TestSMTPPoolFailedSendsDoNotExhaustPool(t *testing.T) {
 		if err == nil {
 			t.Fatalf("attempt %d: expected rcpt rejection", i)
 		}
-		if err == ErrNoAvailableConnections {
+		if errors.Is(err, ErrNoAvailableConnections) {
 			t.Fatalf("attempt %d: pool exhausted by failed sends", i)
 		}
 	}

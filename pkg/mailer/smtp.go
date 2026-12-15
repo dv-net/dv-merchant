@@ -124,7 +124,7 @@ func (o *SMTPPool) run(ctx context.Context) {
 		case <-o.stopCh:
 			return
 		case <-sweepTicker.C:
-			_ = o.releaseDangling()
+			o.releaseDangling()
 		}
 	}
 }
@@ -271,7 +271,7 @@ func (o *SMTPPool) newConn() (*conn, error) {
 	}, nil
 }
 
-func (o *SMTPPool) releaseDangling() error {
+func (o *SMTPPool) releaseDangling() {
 	for len(o.cons) > 0 {
 		select {
 		case connection := <-o.cons:
@@ -282,10 +282,9 @@ func (o *SMTPPool) releaseDangling() error {
 				o.cons <- connection
 			}
 		default:
-			return nil
+			return
 		}
 	}
-	return nil
 }
 
 type conn struct {
