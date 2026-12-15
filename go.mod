@@ -15,7 +15,7 @@ require (
 	github.com/btcsuite/btcd/btcutil v1.1.7-0.20250213152832-bb52d7d78d9c
 	github.com/casbin/casbin/v2 v2.120.0
 	github.com/cbroglie/mustache v1.4.0
-	github.com/dv-net/dv-processing v0.9.15-RC01
+	github.com/dv-net/dv-processing v0.10.0-RC01
 	github.com/dv-net/dv-proto v0.5.6
 	github.com/dv-net/dv-signer v0.0.1-RC02
 	github.com/dv-net/email-template v0.1.8
@@ -114,7 +114,6 @@ require (
 	github.com/charmbracelet/x/term v0.2.1 // indirect
 	github.com/chavacava/garif v0.1.0 // indirect
 	github.com/ckaznocha/intrange v0.3.1 // indirect
-	github.com/cristalhq/aconfig v0.18.7 // indirect
 	github.com/curioswitch/go-reassign v0.3.0 // indirect
 	github.com/daixiang0/gci v0.13.6 // indirect
 	github.com/dave/dst v0.27.3 // indirect
@@ -341,7 +340,3 @@ tool (
 	github.com/dv-net/dv-merchant/pkg/linters/structinit
 	github.com/golangci/golangci-lint/v2/cmd/golangci-lint
 )
-
-replace github.com/dv-net/dv-processing => ../dv-processing
-
-replace github.com/dv-net/dv-signer => ../dv-signer
