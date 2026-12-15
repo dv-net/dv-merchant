@@ -40,8 +40,9 @@ const (
 
 	StoreVerificationState = "store_verification_state"
 
-	OAuthClientUUID   = "oauth_client_uuid"
-	OAuthClientSecret = "oauth_client_secret"
+	OAuthClientUUID         = "oauth_client_uuid"
+	OAuthClientSecret       = "oauth_client_secret"
+	SignerIdentityPublicKey = "signer_identity_public_key"
 )
 
 var ExposedSettings = []string{
@@ -88,6 +89,8 @@ var validRootSettings = map[string][]string{
 	OAuthClientUUID:   nil,
 	OAuthClientSecret: nil,
 
+	SignerIdentityPublicKey: nil,
+
 	RegistrationState: {FlagValueDisabled, FlagValueEnabled},
 
 	MailerState:           {FlagValueDisabled, FlagValueEnabled},
@@ -114,6 +117,8 @@ var immutableRootSettings = map[string]bool{
 
 	OAuthClientUUID:   true,
 	OAuthClientSecret: true,
+
+	SignerIdentityPublicKey: true,
 }
 
 type IRootSettings interface {

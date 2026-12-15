@@ -38,6 +38,8 @@ type IProcessingWallet interface {
 
 type IProcessingOwner interface {
 	CreateOwner(ctx context.Context, outerID string, mnemonic string) (*RegisterOwnerInfo, error)
+	GenerateOwnerMnemonic(ctx context.Context, userID uuid.UUID, externalID string) (*OwnerMnemonic, error)
+	RegisterGeneratedOwner(ctx context.Context, userID uuid.UUID, words map[int]string) (*RegisterOwnerInfo, error)
 	GetOwnerPrivateKeys(ctx context.Context, ownerID uuid.UUID, otp string) (*GetOwnerPrivateKeysData, error)
 	GetOwnerSeed(ctx context.Context, ownerID uuid.UUID, otp string) (*OwnerSeedData, error)
 	DisableTwoFactorAuth(ctx context.Context, ownerID uuid.UUID, otp string) error
@@ -88,6 +90,9 @@ type Service struct {
 	initialized     atomic.Bool
 	m               *metrics.PrometheusMetrics
 	appVersion      string
+
+	// drafts are generated owner mnemonics waiting for confirmation (owner_create.go)
+	drafts ownerDrafts
 }
 
 func New(
@@ -154,38 +159,6 @@ func (s *Service) CreateClient(ctx context.Context, callbackURL string, backendA
 	}
 
 	return s.ProcessingSettings(ctx)
-}
-
-func (s *Service) CreateOwner(ctx context.Context, externalID string, mnemonic string) (*RegisterOwnerInfo, error) {
-	if !s.Initialized() {
-		return nil, ErrServiceNotInitialized
-	}
-
-	pSetting, err := s.ProcessingSettings(ctx)
-	if err != nil {
-		return nil, err
-	}
-	createOwnerResp, err := s.processingService.Owner().Create(
-		ctx,
-		connect.NewRequest(&ownerv1.CreateRequest{
-			ClientId:   pSetting.ProcessingClientID,
-			ExternalId: externalID,
-			Mnemonic:   mnemonic,
-		}),
-	)
-
-	if createOwnerResp == nil {
-		return nil, err
-	}
-
-	ownerID, err := uuid.Parse(createOwnerResp.Msg.GetId())
-	if err != nil {
-		return nil, err
-	}
-
-	return &RegisterOwnerInfo{
-		OwnerID: ownerID,
-	}, err
 }
 
 func (s *Service) ChangeClient(ctx context.Context, id uuid.UUID, callbackURL string) error {

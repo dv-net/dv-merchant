@@ -94,6 +94,11 @@ func newStruckValidator() *StructValidator {
 		return nil
 	}, decimal.Decimal{})
 
+	// Override the built-in RFC 5322 "email" rule: it accepts quoted local parts with HTML in them.
+	if err := validate.RegisterValidation("email", validateEmail); err != nil {
+		panic(err)
+	}
+
 	if err := validate.RegisterValidation("decimal_gte", func(fl validator.FieldLevel) bool {
 		data, ok := fl.Field().Interface().(string)
 		if !ok {

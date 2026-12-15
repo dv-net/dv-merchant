@@ -347,6 +347,14 @@ func (s *service) prepareTransferDto(
 		return TransferDto{}, fmt.Errorf("laod rates: %w", err)
 	}
 
+	flaggedAddrList, err := s.storage.WithdrawalWalletAddresses().GetAddressesList(ctx, repo_withdrawal_wallet_addresses.GetAddressesListParams{
+		WithdrawalWalletID: wallet.ID,
+		ForFlagged:         true,
+	})
+	if err != nil {
+		return TransferDto{}, fmt.Errorf("get flagged withdrawal addresses: %w", err)
+	}
+
 	params := repo_wallet_addresses.GetAddressForWithdrawalParams{
 		UserID:       user.ID,
 		Amount:       wallet.WithdrawalMinBalance.Decimal,
@@ -354,6 +362,7 @@ func (s *service) prepareTransferDto(
 		CurrencyIds:  rates.CurrencyIDs,
 		CurrencyRate: rates.Rate,
 		Blockchain:   wallet.Blockchain,
+		AllowFlagged: len(flaggedAddrList) > 0,
 	}
 	if wallet.WithdrawalMinBalanceUsd.Valid {
 		params.MinUsd = wallet.WithdrawalMinBalanceUsd.Decimal
