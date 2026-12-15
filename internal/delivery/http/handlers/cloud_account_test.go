@@ -137,6 +137,9 @@ func (s *cloudUserStub) UpdateUser(context.Context, *models.User, *user.UpdateUs
 func (s *cloudUserStub) RegisterUserInProcessing(context.Context, *models.User, string, ...repos.Option) (*processing.RegisterOwnerInfo, error) {
 	return &processing.RegisterOwnerInfo{}, nil
 }
+func (s *cloudUserStub) RegisterGeneratedUserInProcessing(context.Context, *models.User, map[int]string, ...repos.Option) (*processing.RegisterOwnerInfo, error) {
+	return &processing.RegisterOwnerInfo{}, nil
+}
 func (s *cloudUserStub) AcceptInvite(context.Context, string, string, string) error { return nil }
 func (s *cloudUserStub) UpdateRate(context.Context, *models.User, models.RateSource, decimal.Decimal) error {
 	return nil

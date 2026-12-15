@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/dv-net/dv-merchant/internal/delivery/http/request/notification_request"
@@ -129,6 +130,8 @@ func (h *Handler) notificationsListUpdate(c fiber.Ctx) error {
 //	@Param		testEmailRequest	body		notification_request.TestNotificationRequest	true	"Test email request"
 //	@Success	200					{object}	response.Result[string]
 //	@Failure	401					{object}	apierror.Errors
+//	@Failure	403					{object}	apierror.Errors
+//	@Failure	422					{object}	apierror.Errors
 //	@Router		/v1/dv-admin/notifications/test [post]
 //	@Security	BearerAuth
 func (h *Handler) testNotification(c fiber.Ctx) error {
@@ -146,7 +149,7 @@ func (h *Handler) testNotification(c fiber.Ctx) error {
 		Language: usr.Language,
 	}
 
-	go h.services.NotificationService.SendSystemEmail(c.Context(), models.NotificationTypeUserTestEmail, req.Recipient, payload, &models.NotificationArgs{UserID: &usr.ID})
+	go h.services.NotificationService.SendSystemEmail(context.WithoutCancel(c.Context()), models.NotificationTypeUserTestEmail, req.Recipient, payload, &models.NotificationArgs{UserID: &usr.ID})
 
 	return c.JSON(response.OkByMessage("success"))
 }
@@ -227,7 +230,10 @@ func (h *Handler) initNotificationRoutes(v1 fiber.Router) {
 	notifications.Put("/:notification_id", h.updateUserNotification)
 	notifications.Get("/list", h.notificationsList)
 	notifications.Patch("/list/update", h.notificationsListUpdate)
-	notifications.Post("/test", h.testNotification)
+	notifications.Post("/test",
+		middleware.CasbinMiddleware(h.services.PermissionService, []models.UserRole{models.UserRoleRoot}),
+		h.testNotification,
+	)
 	notifications.Get("/types", h.notificationsTypeList)
 
 	history := notifications.Group("/history",

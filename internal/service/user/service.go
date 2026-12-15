@@ -40,6 +40,7 @@ type IUser interface { //nolint:interfacebloat
 	StoreUser(ctx context.Context, dto *CreateUserDTO, opts ...repos.Option) (*RegisterUserDTO, error)
 	UpdateUser(ctx context.Context, usr *models.User, dto *UpdateUserDTO, opts ...repos.Option) (*models.User, error)
 	RegisterUserInProcessing(ctx context.Context, user *models.User, mnemonic string, options ...repos.Option) (*processing.RegisterOwnerInfo, error)
+	RegisterGeneratedUserInProcessing(ctx context.Context, user *models.User, words map[int]string, options ...repos.Option) (*processing.RegisterOwnerInfo, error)
 	AcceptInvite(ctx context.Context, email, token, password string) error
 	UpdateRate(ctx context.Context, user *models.User, source models.RateSource, scale decimal.Decimal) error
 	InitOwnerRegistration(ctx context.Context, user *models.User) (link string, err error)
@@ -190,6 +191,27 @@ func (s *Service) RegisterUserInProcessing(
 	}
 
 	pOwnerInfo, err := s.processingService.CreateOwner(ctx, user.ID.String(), mnemonic)
+	if err != nil {
+		return nil, fmt.Errorf("create owner in processing: %w", err)
+	}
+
+	if _, err := s.UpdateUserProcessingID(ctx, pOwnerInfo.OwnerID, user.ID, options...); err != nil {
+		return nil, fmt.Errorf("update user processing ID: %w", err)
+	}
+
+	return pOwnerInfo, nil
+}
+
+// RegisterGeneratedUserInProcessing registers the user in processing with the mnemonic
+// generated for it (processing.GenerateOwnerMnemonic), once the user typed back the words
+// at the check positions.
+func (s *Service) RegisterGeneratedUserInProcessing(
+	ctx context.Context,
+	user *models.User,
+	words map[int]string,
+	options ...repos.Option,
+) (*processing.RegisterOwnerInfo, error) {
+	pOwnerInfo, err := s.processingService.RegisterGeneratedOwner(ctx, user.ID, words)
 	if err != nil {
 		return nil, fmt.Errorf("create owner in processing: %w", err)
 	}

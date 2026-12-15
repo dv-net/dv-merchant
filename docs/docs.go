@@ -2547,6 +2547,18 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/APIErrors"
                         }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
                     }
                 }
             }
@@ -2881,6 +2893,49 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/dv-admin/processing/owner-mnemonic": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Generates the mnemonic of the user's processing owner (root or user role) and seals it for dv-signer.\nThe words are returned once: the user writes them down and confirms with register-owner\n(check_words at check_positions). A new call replaces the previous mnemonic.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Processing"
+                ],
+                "summary": "Generate the mnemonic of the user's processing owner",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/JSONResponse-OwnerMnemonicResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/dv-admin/processing/register-owner": {
             "post": {
                 "security": [
@@ -2888,7 +2943,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Registers a root user in the processing system using provided mnemonic",
+                "description": "Registers the user (root or user role) in processing: either check_words, the words at the check positions\nof the mnemonic from owner-mnemonic, or mnemonic, a mnemonic the user brought. The mnemonic is\nsealed for dv-signer here; processing gets only the sealed blob.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2898,15 +2953,15 @@ const docTemplate = `{
                 "tags": [
                     "Processing"
                 ],
-                "summary": "Register root user in processing",
+                "summary": "Register the user in processing",
                 "parameters": [
                     {
-                        "description": "Mnemonic to register root user",
+                        "description": "Words to check or a mnemonic",
                         "name": "request",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_dv-net_dv-merchant_internal_delivery_http_request_processing_request.MnemonicRequest"
+                            "$ref": "#/definitions/MnemonicRequest"
                         }
                     }
                 ],
@@ -11239,39 +11294,6 @@ const docTemplate = `{
                 }
             }
         },
-        "/v1/public/mnemonic/generate": {
-            "get": {
-                "description": "Generate random mnemonic",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Mnemonic",
-                    "Public"
-                ],
-                "summary": "Generate random mnemonic",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Length of mnemonic, 12 or 24 words",
-                        "name": "length",
-                        "in": "query",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/JSONResponse-github_com_dv-net_dv-merchant_internal_delivery_http_responses_mnemonic_response_MnemonicResponse"
-                        }
-                    }
-                }
-            }
-        },
         "/v1/public/refund/blocked-transactions/{id}/claim": {
             "post": {
                 "description": "Creates a refund request for a blocked transaction belonging to the authenticated wallet",
@@ -12815,6 +12837,24 @@ const docTemplate = `{
                 },
                 "updated_at": {
                     "type": "string"
+                }
+            }
+        },
+        "CheckWord": {
+            "type": "object",
+            "required": [
+                "position",
+                "word"
+            ],
+            "properties": {
+                "position": {
+                    "type": "integer",
+                    "maximum": 24,
+                    "minimum": 1
+                },
+                "word": {
+                    "type": "string",
+                    "maxLength": 16
                 }
             }
         },
@@ -15028,6 +15068,20 @@ const docTemplate = `{
                 }
             }
         },
+        "JSONResponse-OwnerMnemonicResponse": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/OwnerMnemonicResponse"
+                },
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
         "JSONResponse-OwnerProcessingResponse": {
             "type": "object",
             "properties": {
@@ -16158,20 +16212,6 @@ const docTemplate = `{
                 }
             }
         },
-        "JSONResponse-github_com_dv-net_dv-merchant_internal_delivery_http_responses_mnemonic_response_MnemonicResponse": {
-            "type": "object",
-            "properties": {
-                "code": {
-                    "type": "integer"
-                },
-                "data": {
-                    "$ref": "#/definitions/github_com_dv-net_dv-merchant_internal_delivery_http_responses_mnemonic_response.MnemonicResponse"
-                },
-                "message": {
-                    "type": "string"
-                }
-            }
-        },
         "JSONResponse-github_com_dv-net_dv-merchant_internal_storage_repos_repo_transactions_StatisticsRow": {
             "type": "object",
             "properties": {
@@ -16280,6 +16320,21 @@ const docTemplate = `{
             ],
             "properties": {
                 "address": {
+                    "type": "string"
+                }
+            }
+        },
+        "MnemonicRequest": {
+            "type": "object",
+            "properties": {
+                "check_words": {
+                    "type": "array",
+                    "maxItems": 24,
+                    "items": {
+                        "$ref": "#/definitions/CheckWord"
+                    }
+                },
+                "mnemonic": {
                     "type": "string"
                 }
             }
@@ -16474,17 +16529,41 @@ const docTemplate = `{
                 "balance": {
                     "type": "number"
                 },
-                "is_authorized": {
-                    "type": "boolean"
-                },
                 "identity_uuid": {
                     "type": "string"
+                },
+                "is_authorized": {
+                    "type": "boolean"
                 },
                 "owner_id": {
                     "type": "string"
                 },
                 "telegram": {
                     "type": "string"
+                }
+            }
+        },
+        "OwnerMnemonicResponse": {
+            "type": "object",
+            "properties": {
+                "check_positions": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "identity_fingerprint": {
+                    "description": "IdentityFingerprint of the dv-signer the mnemonic is sealed for: the operator\ncompares it with the one printed by ` + "`" + `dv-signer admin init` + "`" + `.",
+                    "type": "string"
+                },
+                "words": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -17986,7 +18065,8 @@ const docTemplate = `{
             ],
             "properties": {
                 "recipient": {
-                    "type": "string"
+                    "type": "string",
+                    "format": "email"
                 }
             }
         },
@@ -19287,17 +19367,6 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_dv-net_dv-merchant_internal_delivery_http_request_processing_request.MnemonicRequest": {
-            "type": "object",
-            "required": [
-                "mnemonic"
-            ],
-            "properties": {
-                "mnemonic": {
-                    "type": "string"
-                }
-            }
-        },
         "github_com_dv-net_dv-merchant_internal_delivery_http_request_processing_request.UpdateProcessingCallbackDomain": {
             "type": "object",
             "required": [
@@ -19508,14 +19577,6 @@ const docTemplate = `{
                     }
                 },
                 "process_id": {
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_dv-net_dv-merchant_internal_delivery_http_responses_mnemonic_response.MnemonicResponse": {
-            "type": "object",
-            "properties": {
-                "mnemonic": {
                     "type": "string"
                 }
             }

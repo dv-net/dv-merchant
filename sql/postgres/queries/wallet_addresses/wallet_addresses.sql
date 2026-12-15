@@ -123,10 +123,13 @@ from wallet_addresses
          join withdrawal_wallets on wallet_addresses.currency_id = withdrawal_wallets.currency_id
     and wallet_addresses.user_id = withdrawal_wallets.user_id
 where wallet_addresses.user_id = $1
-  and wallet_addresses.amount > withdrawal_wallets.withdrawal_min_balance
+  and wallet_addresses.amount > 0
+  -- min_balance and min_balance_usd are mutually exclusive: the unset one is NULL and must not filter out addresses
+  and (withdrawal_wallets.withdrawal_min_balance is null or
+       wallet_addresses.amount >= withdrawal_wallets.withdrawal_min_balance)
   and wallet_addresses.dirty = false
   and (withdrawal_wallets.withdrawal_min_balance_usd is null or
-       (wallet_addresses.amount * exchange_rate)::decimal > withdrawal_wallets.withdrawal_min_balance_usd::numeric)
+       (wallet_addresses.amount * exchange_rate)::decimal >= withdrawal_wallets.withdrawal_min_balance_usd::numeric)
   and wallet_addresses.address not in (select unnest(from_addresses)
                                        from transfers
                                        where user_id = $1
@@ -198,6 +201,9 @@ where wallet_addresses.user_id = $1
                join transactions on transactions.id = blocked_transactions.transaction_id
       where blocked_transactions.user_id = $1
   )
+  -- flagged addresses are swept only to a for_flagged withdrawal address: without one they are skipped,
+  -- otherwise the largest flagged address is picked on every iteration and blocks the whole currency
+  and (sqlc.arg('allow_flagged')::boolean or wallet_addresses.risk_flags = '[]'::jsonb)
   and (sqlc.arg('min_usd')::numeric is null or (amount * exchange_rate)::decimal >= sqlc.arg('min_usd')::numeric)
 order by amount_usd desc
 limit 1;

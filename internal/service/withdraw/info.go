@@ -135,17 +135,13 @@ func (s *service) GetPrefetchWithdrawalAddress(ctx context.Context, user *models
 	data = append(data, processingWithdrawalPrefetch...)
 	data = append(data, multiWithdrawalPrefetch...)
 	for _, prefetchedRow := range prefetchData {
-		addressesTo := make([]string, 0, 1)
 		riskFlags, riskFlagsErr := models.ParseAddressRiskFlags(prefetchedRow.WalletAddress.RiskFlags)
 		if riskFlagsErr != nil {
 			return nil, fmt.Errorf("parse risk flags for address %q: %w", prefetchedRow.WalletAddress.Address, riskFlagsErr)
 		}
-		addr, fetchAddrErr := s.getWithdrawalAddress(ctx, prefetchedRow.WithdrawalWalletID, prefetchedRow.WalletAddress.Address, len(riskFlags) > 0)
-		if fetchAddrErr != nil && !errors.Is(fetchAddrErr, pgx.ErrNoRows) {
-			return nil, fmt.Errorf("fetch address for withdrawal: %w", err)
-		}
-		if addr != nil && *addr != "" {
-			addressesTo = append(addressesTo, *addr)
+		addressesTo, fetchAddrErr := s.getWithdrawalAddresses(ctx, prefetchedRow.WithdrawalWalletID, prefetchedRow.WalletAddress.Address, len(riskFlags) > 0)
+		if fetchAddrErr != nil {
+			return nil, fmt.Errorf("fetch address for withdrawal: %w", fetchAddrErr)
 		}
 
 		data = append(data, &models.PrefetchWithdrawAddressInfo{
@@ -218,10 +214,16 @@ func (s *service) getPrefetchData(ctx context.Context, userID uuid.UUID, rates *
 	return prefetchData, nil
 }
 
-func (s *service) getWithdrawalAddress(ctx context.Context, withdrawalWalletID uuid.UUID, fromAddr string, forFlagged bool) (*string, error) {
+// getWithdrawalAddresses returns the destination addresses a transfer from fromAddr may use.
+// It mirrors prepareWithdrawalAddressByUsed: an address that already received transfers from
+// fromAddr is reused, otherwise the transfer picks a random one, so every candidate is returned.
+func (s *service) getWithdrawalAddresses(ctx context.Context, withdrawalWalletID uuid.UUID, fromAddr string, forFlagged bool) ([]string, error) {
 	withdrawalAddrList, err := s.getWithdrawalAddressList(ctx, withdrawalWalletID, forFlagged)
 	if err != nil {
 		return nil, err
+	}
+	if len(withdrawalAddrList) == 0 {
+		return []string{}, nil
 	}
 
 	addr, err := s.storage.Transactions().GetExistingWithdrawalAddress(
@@ -231,11 +233,14 @@ func (s *service) getWithdrawalAddress(ctx context.Context, withdrawalWalletID u
 			WithdrawAddresses: withdrawalAddrList,
 		},
 	)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && addr == "") {
+		return withdrawalAddrList, nil
+	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("fetch existing withdrawal address: %w", err)
 	}
 
-	return &addr, nil
+	return []string{addr}, nil
 }
 
 func (s *service) getWithdrawalAddressList(ctx context.Context, walletID uuid.UUID, forFlagged bool) ([]string, error) {
