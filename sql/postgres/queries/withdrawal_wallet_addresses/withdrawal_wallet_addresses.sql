@@ -53,6 +53,17 @@ where withdrawal_wallet_id = sqlc.arg('wallet_id')::uuid
   and id = ANY (sqlc.arg('ids')::uuid[])
   and deleted_at is null;
 
+-- name: SoftBatchDeleteOfUser :many
+update withdrawal_wallet_addresses wa
+set deleted_at = now(),
+    updated_at = now()
+from withdrawal_wallets w
+where w.id = wa.withdrawal_wallet_id
+  and w.user_id = sqlc.arg('user_id')::uuid
+  and wa.id = ANY (sqlc.arg('ids')::uuid[])
+  and wa.deleted_at is null
+returning wa.withdrawal_wallet_id, w.blockchain;
+
 -- name: GetWithdrawalWalletsByBlockchain :many
 select distinct (wa.address)
 from withdrawal_wallet_addresses wa
