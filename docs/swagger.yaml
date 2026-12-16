@@ -10693,6 +10693,48 @@ paths:
       summary: Update withdrawal wallet addresses
       tags:
       - WithdrawalWallet
+  /v1/dv-admin/withdrawal-wallet/addresses:
+    delete:
+      consumes:
+      - application/json
+      description: |-
+        Removes addresses of any withdrawal wallets of the user with one TOTP code.
+        The wallets must be of one chain family (all EVM blockchains, or Tron, or Bitcoin, ...): one code confirms the whitelist of one family.
+      parameters:
+      - description: Addresses to delete
+        in: body
+        name: register
+        required: true
+        schema:
+          $ref: '#/definitions/BatchDeleteWithdrawalAddressRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/JSONResponse-string'
+        "400":
+          description: Bad request
+          schema:
+            $ref: '#/definitions/APIErrors'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/APIErrors'
+        "404":
+          description: Address not found
+          schema:
+            $ref: '#/definitions/APIErrors'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/APIErrors'
+      security:
+      - BearerAuth: []
+      summary: Batch delete addresses of several withdrawal wallets
+      tags:
+      - WithdrawalWallet
   /v1/dv-admin/withdrawal/{currencyID}/rules:
     get:
       consumes:

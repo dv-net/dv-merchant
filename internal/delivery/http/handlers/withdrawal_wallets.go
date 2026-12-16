@@ -121,6 +121,43 @@ func (h *Handler) batchDeleteWalletAddresses(c fiber.Ctx) error {
 	return c.JSON(response.OkByMessage("Wallet addresses deleted successfully"))
 }
 
+// Batch delete addresses of several withdrawal wallets
+//
+//	@Summary		Batch delete addresses of several withdrawal wallets
+//	@Description	Removes addresses of any withdrawal wallets of the user with one TOTP code.
+//	@Description	The wallets must be of one chain family (all EVM blockchains, or Tron, or Bitcoin, ...): one code confirms the whitelist of one family.
+//	@Tags			WithdrawalWallet
+//	@Accept			json
+//	@Produce		json
+//	@Param			register	body		withdrawal_wallets_request.BatchDeleteAddressRequest	true	"Addresses to delete"
+//	@Success		200			{object}	response.Result[string]
+//	@Failure		400			{object}	apierror.Errors	"Bad request"
+//	@Failure		401			{object}	apierror.Errors	"Unauthorized"
+//	@Failure		404			{object}	apierror.Errors	"Address not found"
+//	@Failure		500			{object}	apierror.Errors	"Internal Server Error"
+//	@Router			/v1/dv-admin/withdrawal-wallet/addresses [delete]
+//	@Security		BearerAuth
+func (h *Handler) batchDeleteAddressesOfWallets(c fiber.Ctx) error {
+	user, err := loadAuthUser(c)
+	if err != nil {
+		return err
+	}
+	req := &withdrawal_wallets_request.BatchDeleteAddressRequest{}
+	if err := c.Bind().Body(req); err != nil {
+		return err
+	}
+
+	err = h.services.WithdrawalWalletService.BatchDeleteOfUser(c.Context(), req.AddressIDs, user, req.TOTP)
+	if errors.Is(err, withdrawal_wallet.ErrAddressesNotFound) {
+		return apierror.New().AddError(err).SetHttpCode(fiber.StatusNotFound)
+	}
+	if err != nil {
+		return apierror.New().AddError(err).SetHttpCode(fiber.StatusBadRequest)
+	}
+
+	return c.JSON(response.OkByMessage("Wallet addresses deleted successfully"))
+}
+
 func (h *Handler) ensureAddrListIsValid(blockchain models.Blockchain, addresses []withdrawal_wallets_request.WalletAddress) error {
 	if len(addresses) == 0 {
 		return nil
@@ -149,5 +186,6 @@ func (h *Handler) ensureAddrListIsValid(blockchain models.Blockchain, addresses 
 func (h *Handler) initWithdrawalWalletsRoutes(v1 fiber.Router) {
 	withdrawal := v1.Group("/withdrawal-wallet")
 	withdrawal.Patch("/:walletID/addresses", h.updateWalletAddresses)
+	withdrawal.Delete("/addresses", h.batchDeleteAddressesOfWallets)
 	withdrawal.Delete("/:walletID/addresses", h.batchDeleteWalletAddresses)
 }
