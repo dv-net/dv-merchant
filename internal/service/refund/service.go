@@ -9,6 +9,7 @@ import (
 
 	"github.com/dv-net/dv-merchant/internal/constants"
 	"github.com/dv-net/dv-merchant/internal/models"
+	"github.com/dv-net/dv-merchant/internal/service/currconv"
 	"github.com/dv-net/dv-merchant/internal/service/processing"
 	"github.com/dv-net/dv-merchant/internal/service/setting"
 	"github.com/dv-net/dv-merchant/internal/storage"
@@ -98,6 +99,7 @@ type Service struct {
 	processing processing.IProcessingTransfer
 	settings   userSettings
 	codes      refundCodeConfirmer
+	currConv   currconv.ICurrencyConvertor
 }
 
 func NewService(
@@ -107,6 +109,7 @@ func NewService(
 	processingTransfer processing.IProcessingTransfer,
 	settings userSettings,
 	codes refundCodeConfirmer,
+	currConv currconv.ICurrencyConvertor,
 ) *Service {
 	return &Service{
 		logger:     log,
@@ -115,6 +118,7 @@ func NewService(
 		processing: processingTransfer,
 		settings:   settings,
 		codes:      codes,
+		currConv:   currConv,
 	}
 }
 
@@ -208,7 +212,7 @@ func (s *Service) EstimateRefund(ctx context.Context, dto EstimateRefundDTO) (*E
 		return nil, err
 	}
 
-	return s.buildEstimate(checked)
+	return s.buildEstimate(ctx, checked)
 }
 
 // EstimateRefundToSender estimates a refund to a deposit sender requested without the email verification
@@ -218,10 +222,10 @@ func (s *Service) EstimateRefundToSender(ctx context.Context, dto ToSenderDTO) (
 		return nil, err
 	}
 
-	return s.buildEstimate(checked)
+	return s.buildEstimate(ctx, checked)
 }
 
-func (s *Service) buildEstimate(checked *claimCheck) (*EstimateDTO, error) {
+func (s *Service) buildEstimate(ctx context.Context, checked *claimCheck) (*EstimateDTO, error) {
 	feeCurrencyID, err := checked.tx.Blockchain.NativeCurrency()
 	if err != nil {
 		return nil, fmt.Errorf("resolve native currency: %w", err)
@@ -258,7 +262,92 @@ func (s *Service) buildEstimate(checked *claimCheck) (*EstimateDTO, error) {
 		res.AmountToReceive = decimal.NewNullDecimal(decimal.Max(res.Amount.Sub(res.EstimatedFee.Decimal), decimal.Zero))
 	}
 
+	if err := s.fillFeeUSD(ctx, checked.btx.StoreID, res); err != nil {
+		return nil, err
+	}
+
 	return res, nil
+}
+
+// fillFeeUSD quotes the network fee and the shortage (fee minus the fee balance) in USD
+// with the store rate source, rate scale, and the fee currency stablecoin flag.
+// Zero is 0 USD without a rate. A missing row or rate leaves a non-zero quote empty and the estimate succeeds.
+// A canceled request, a missing convertor, or any other store or currency error fails the estimate.
+func (s *Service) fillFeeUSD(ctx context.Context, storeID uuid.UUID, res *EstimateDTO) error {
+	if res.EstimatedFee.Valid && res.EstimatedFee.Decimal.IsZero() {
+		res.EstimatedFeeUSD = decimal.NewNullDecimal(decimal.Zero)
+	}
+	if res.FeeShortage.Valid && res.FeeShortage.Decimal.IsZero() {
+		res.FeeShortageUSD = decimal.NewNullDecimal(decimal.Zero)
+	}
+
+	quoteFee := res.EstimatedFee.Valid && !res.EstimatedFee.Decimal.IsZero()
+	quoteShortage := res.FeeShortage.Valid && !res.FeeShortage.Decimal.IsZero()
+	if !quoteFee && !quoteShortage {
+		return nil
+	}
+	if s.currConv == nil {
+		return errors.New("quote refund fee in usd: currency convertor is not configured")
+	}
+
+	store, err := s.storage.Stores().GetByID(ctx, storeID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			s.logger.Warnw("refund fee usd is unavailable", "error", err, "store_id", storeID)
+			return nil
+		}
+		return fmt.Errorf("quote refund fee in usd: %w", err)
+	}
+
+	currency, err := s.storage.Currencies().GetByID(ctx, res.FeeCurrencyID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			s.logger.Warnw("refund fee usd is unavailable", "error", err, "fee_currency_id", res.FeeCurrencyID)
+			return nil
+		}
+		return fmt.Errorf("quote refund fee in usd: %w", err)
+	}
+
+	convert := func(amount decimal.Decimal) (decimal.Decimal, bool, error) {
+		usd, err := s.currConv.Convert(ctx, currconv.ConvertDTO{
+			Source:     store.RateSource.String(),
+			From:       currency.Code,
+			To:         models.CurrencyCodeUSDT,
+			Amount:     amount.String(),
+			StableCoin: currency.IsStablecoin,
+			Scale:      &store.RateScale,
+		})
+		if err == nil {
+			return usd, false, nil
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return decimal.Decimal{}, false, fmt.Errorf("quote refund fee in usd: %w", err)
+		}
+		s.logger.Warnw("refund fee usd is unavailable", "error", err, "fee_currency_id", res.FeeCurrencyID)
+		return decimal.Decimal{}, true, nil
+	}
+
+	if quoteFee {
+		usd, unavailable, err := convert(res.EstimatedFee.Decimal)
+		if err != nil {
+			return err
+		}
+		if unavailable {
+			return nil
+		}
+		res.EstimatedFeeUSD = decimal.NewNullDecimal(usd)
+	}
+	if quoteShortage {
+		usd, unavailable, err := convert(res.FeeShortage.Decimal)
+		if err != nil {
+			return err
+		}
+		if unavailable {
+			return nil
+		}
+		res.FeeShortageUSD = decimal.NewNullDecimal(usd)
+	}
+	return nil
 }
 
 // CreateRefund creates a refund request of the payer verified by the wallet email

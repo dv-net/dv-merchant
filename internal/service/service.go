@@ -253,7 +253,7 @@ func NewServices(
 		return nil, err
 	}
 
-	refundService := refund.NewService(logger, storage, withdrawService, processingService, settingService, authService)
+	refundService := refund.NewService(logger, storage, withdrawService, processingService, settingService, authService, currConvService)
 	return &Services{
 		UserService:                   userService,
 		UserCredentialsService:        userService,

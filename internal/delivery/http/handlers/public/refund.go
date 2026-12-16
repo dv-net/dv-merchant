@@ -120,7 +120,7 @@ func (h *Handler) refundClaim(c fiber.Ctx) error {
 // It runs the same checks as refundClaim, wallet_id is taken from the authenticated session.
 //
 //	@Summary		Estimate a refund
-//	@Description	Returns the estimated network fee and the amount to receive for a refund of a blocked transaction belonging to the authenticated wallet. The fee is an estimate and may change by the time of sending
+//	@Description	Returns the estimated network fee and the amount to receive for a refund of a blocked transaction belonging to the authenticated wallet. estimated_fee_usd and fee_shortage_usd are the network fee and the native-coin shortage in USD at the store rate; each is null when that amount is absent or a non-zero amount has no rate, and 0 when the amount is zero. The fee is an estimate and may change by the time of sending
 //	@Tags			Refund,Public
 //	@Accept			json
 //	@Produce		json
@@ -198,7 +198,7 @@ func (h *Handler) refundToSender(c fiber.Ctx) error {
 // to a deposit sender without the email verification. Nothing is created.
 //
 //	@Summary		Estimate a refund to the deposit sender
-//	@Description	Returns the estimated network fee and the amount to receive for a refund of a blocked transaction to the address it was sent from. The address must be one of the deposit senders. Available when the store owner allows refunds without the email verification
+//	@Description	Returns the estimated network fee and the amount to receive for a refund of a blocked transaction to the address it was sent from. The address must be one of the deposit senders. Available when the store owner allows refunds without the email verification. estimated_fee_usd and fee_shortage_usd are the network fee and the native-coin shortage in USD at the store rate; each is null when that amount is absent or a non-zero amount has no rate, and 0 when the amount is zero
 //	@Tags			Refund,Public
 //	@Accept			json
 //	@Produce		json

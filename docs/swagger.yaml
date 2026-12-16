@@ -1245,6 +1245,11 @@ definitions:
         type: string
       estimated_fee:
         type: string
+      estimated_fee_usd:
+        description: EstimatedFeeUSD is the network fee in USD at the store rate.
+          Null when the fee is not estimated or a non-zero fee has no rate; zero when
+          the fee is zero
+        type: string
       fee_balance:
         type: string
       fee_covered:
@@ -1254,6 +1259,11 @@ definitions:
       fee_from_amount:
         type: boolean
       fee_shortage:
+        type: string
+      fee_shortage_usd:
+        description: FeeShortageUSD is the native-coin shortage (fee minus the balance)
+          in USD at the same rate. Null when the shortage is not reported or a non-zero
+          shortage has no rate; zero when the shortage is zero
         type: string
       from_address:
         type: string
@@ -3283,6 +3293,11 @@ definitions:
         type: string
       estimated_fee:
         type: string
+      estimated_fee_usd:
+        description: EstimatedFeeUSD is the network fee in USD at the store rate.
+          Null when the fee is not estimated or a non-zero fee has no rate; zero when
+          the fee is zero
+        type: string
       fee_balance:
         type: string
       fee_covered:
@@ -3292,6 +3307,11 @@ definitions:
       fee_from_amount:
         type: boolean
       fee_shortage:
+        type: string
+      fee_shortage_usd:
+        description: FeeShortageUSD is the native-coin shortage (fee minus the balance)
+          in USD at the same rate. Null when the shortage is not reported or a non-zero
+          shortage has no rate; zero when the shortage is zero
         type: string
       requires_review:
         type: boolean
@@ -11862,8 +11882,11 @@ paths:
       description: 'Returns the estimated network fee and the amount to receive for
         a refund of a blocked transaction of the store. code_required is true when
         the address is not a sender of the deposit: send a confirmation code to the
-        wallet email (send-code) and pass it on the refund creation. The fee is an
-        estimate and may change by the time of sending'
+        wallet email (send-code) and pass it on the refund creation. estimated_fee_usd
+        and fee_shortage_usd are the network fee and the native-coin shortage in USD
+        at the store rate; each is null when that amount is absent or a non-zero amount
+        has no rate, and 0 when the amount is zero. The fee is an estimate and may
+        change by the time of sending'
       parameters:
       - description: Store API key
         in: query
@@ -12641,8 +12664,11 @@ paths:
       consumes:
       - application/json
       description: Returns the estimated network fee and the amount to receive for
-        a refund of a blocked transaction belonging to the authenticated wallet. The
-        fee is an estimate and may change by the time of sending
+        a refund of a blocked transaction belonging to the authenticated wallet. estimated_fee_usd
+        and fee_shortage_usd are the network fee and the native-coin shortage in USD
+        at the store rate; each is null when that amount is absent or a non-zero amount
+        has no rate, and 0 when the amount is zero. The fee is an estimate and may
+        change by the time of sending
       parameters:
       - description: Blocked transaction ID
         in: path
@@ -13043,7 +13069,10 @@ paths:
       description: Returns the estimated network fee and the amount to receive for
         a refund of a blocked transaction to the address it was sent from. The address
         must be one of the deposit senders. Available when the store owner allows
-        refunds without the email verification
+        refunds without the email verification. estimated_fee_usd and fee_shortage_usd
+        are the network fee and the native-coin shortage in USD at the store rate;
+        each is null when that amount is absent or a non-zero amount has no rate,
+        and 0 when the amount is zero
       parameters:
       - description: Wallet ID
         in: path

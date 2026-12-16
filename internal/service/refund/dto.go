@@ -53,6 +53,10 @@ type EstimateDTO struct {
 	FeeCovered         bool
 	FeeBalance         decimal.NullDecimal
 	FeeShortage        decimal.NullDecimal
+	// EstimatedFeeUSD is EstimatedFee in USD at the store rate. Invalid when the fee is not estimated or a non-zero fee has no rate
+	EstimatedFeeUSD decimal.NullDecimal
+	// FeeShortageUSD is FeeShortage (fee minus the fee balance) in USD at the same rate. Invalid when the shortage is not reported or a non-zero shortage has no rate
+	FeeShortageUSD     decimal.NullDecimal
 	ActivationRequired bool
 	RequiresReview     bool
 }
