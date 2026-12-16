@@ -40,6 +40,7 @@ type identityAPI interface {
 	ExchangeEmailCode(ctx context.Context, email, code, clientUUID, clientSecret string) (oauth.TokenPair, error)
 	Refresh(ctx context.Context, refreshToken string) (oauth.TokenPair, error)
 	CurrentUser(ctx context.Context, accessToken string) (oauth.User, error)
+	RevokeSession(ctx context.Context, accessToken, sessionID string) error
 }
 
 // lockedDB is the one pool connection that holds the session advisory lock.
@@ -140,17 +141,122 @@ func (s *Service) ConfirmCloudEmailCode(ctx context.Context, user *models.User, 
 		return ErrCloudUnavailable
 	}
 
-	expires := s.currentTime().Add(fallbackAccessTTL)
-	if exp, ok := jwtExpiry(pair.AccessToken); ok {
-		expires = exp
+	return s.locked(ctx, userRefreshLockKey(user.ID), func(ctx context.Context, conn lockedDB) error {
+		if err := s.tokens.Save(ctx, conn, user.ID, s.sessionFromPair(pair)); err != nil {
+			s.logCloud("store cloud session", err)
+			return ErrCloudUnavailable
+		}
+		return nil
+	})
+}
+
+// UnlinkCloudAccount revokes this installation's identity session and drops the local tokens.
+// Other identity sessions and the installation client stay in place.
+func (s *Service) UnlinkCloudAccount(ctx context.Context, user *models.User) error {
+	if user == nil {
+		return ErrCloudUnavailable
 	}
-	// Confirm is not under the advisory lock, so this write uses the pool.
-	if err = s.tokens.Save(ctx, nil, user.ID, oauthSession{
-		Access:    pair.AccessToken,
-		Refresh:   pair.RefreshToken,
-		ExpiresAt: expires,
-	}); err != nil {
+	return s.locked(ctx, userRefreshLockKey(user.ID), func(ctx context.Context, conn lockedDB) error {
+		session, err := s.tokens.Get(ctx, conn, user.ID)
+		if err != nil {
+			s.logCloud("load cloud session", err)
+			return ErrCloudUnavailable
+		}
+		if session.Access == "" && session.Refresh == "" {
+			return nil
+		}
+
+		usable := accessStillValid(session.Access, session.ExpiresAt, s.currentTime())
+		if sessionID, ok := oauthSessionID(session.Access); ok && usable {
+			return s.revokeAndClear(ctx, conn, user.ID, session.Access, sessionID, session.Refresh, false)
+		}
+		if session.Refresh == "" {
+			if usable {
+				s.logCloud("revoke cloud session", errors.New("access token has no session id"))
+				return ErrCloudUnavailable
+			}
+			return s.clearCloudSession(ctx, conn, user.ID)
+		}
+
+		// Persisted before revoke: a failed revoke must still leave the rotated refresh token.
+		updated, err := s.rotateSession(ctx, conn, user.ID, session.Refresh)
+		if err != nil {
+			if errors.Is(err, ErrCloudNotLinked) {
+				if usable {
+					s.logCloud("revoke cloud session", err)
+					return ErrCloudUnavailable
+				}
+				return s.clearCloudSession(ctx, conn, user.ID)
+			}
+			return err
+		}
+		sessionID, ok := oauthSessionID(updated.Access)
+		if !ok {
+			s.logCloud("revoke cloud session", errors.New("access token has no session id"))
+			return ErrCloudUnavailable
+		}
+		return s.revokeAndClear(ctx, conn, user.ID, updated.Access, sessionID, updated.Refresh, true)
+	})
+}
+
+// revokeAndClear deletes the identity session and then the local tokens.
+// A 401 on an access token that was not just issued is checked with refresh before the local tokens are dropped.
+func (s *Service) revokeAndClear(ctx context.Context, conn lockedDB, userID uuid.UUID, access, sessionID, refresh string, refreshed bool) error {
+	err := s.identity.RevokeSession(ctx, access, sessionID)
+	if err == nil {
+		return s.clearCloudSession(ctx, conn, userID)
+	}
+	if !identityUnauthorized(err) {
+		s.logCloud("revoke cloud session", err)
+		return ErrCloudUnavailable
+	}
+	if refreshed || refresh == "" {
+		return s.clearCloudSession(ctx, conn, userID)
+	}
+
+	updated, err := s.rotateSession(ctx, conn, userID, refresh)
+	if err != nil {
+		if errors.Is(err, ErrCloudNotLinked) {
+			return s.clearCloudSession(ctx, conn, userID)
+		}
+		return err
+	}
+	sessionID, ok := oauthSessionID(updated.Access)
+	if !ok {
+		s.logCloud("revoke cloud session", errors.New("access token has no session id"))
+		return ErrCloudUnavailable
+	}
+	if err = s.identity.RevokeSession(ctx, updated.Access, sessionID); err != nil {
+		if identityUnauthorized(err) {
+			return s.clearCloudSession(ctx, conn, userID)
+		}
+		s.logCloud("revoke cloud session", err)
+		return ErrCloudUnavailable
+	}
+	return s.clearCloudSession(ctx, conn, userID)
+}
+
+// rotateSession stores the identity refresh result. ErrCloudNotLinked means the refresh token was rejected.
+func (s *Service) rotateSession(ctx context.Context, conn lockedDB, userID uuid.UUID, refreshToken string) (oauthSession, error) {
+	pair, err := s.identity.Refresh(ctx, refreshToken)
+	if err != nil {
+		if identityUnauthorized(err) {
+			return oauthSession{}, ErrCloudNotLinked
+		}
+		s.logCloud("refresh cloud session", err)
+		return oauthSession{}, ErrCloudUnavailable
+	}
+	updated := s.sessionFromPair(pair)
+	if err = s.tokens.Save(ctx, conn, userID, updated); err != nil {
 		s.logCloud("store cloud session", err)
+		return oauthSession{}, ErrCloudUnavailable
+	}
+	return updated, nil
+}
+
+func (s *Service) clearCloudSession(ctx context.Context, conn lockedDB, userID uuid.UUID) error {
+	if err := s.tokens.Clear(ctx, conn, userID); err != nil {
+		s.logCloud("clear cloud session", err)
 		return ErrCloudUnavailable
 	}
 	return nil
@@ -199,32 +305,16 @@ func (s *Service) cloudAccess(ctx context.Context, userID uuid.UUID) (string, er
 			return nil
 		}
 
-		pair, err := s.identity.Refresh(ctx, session.Refresh)
+		updated, err := s.rotateSession(ctx, conn, userID, session.Refresh)
 		if err != nil {
-			var status *oauth.StatusError
-			if errors.As(err, &status) && status.Status == http.StatusUnauthorized {
-				if clearErr := s.tokens.Clear(ctx, conn, userID); clearErr != nil {
-					s.logCloud("clear cloud session", clearErr)
-				}
+			if errors.Is(err, ErrCloudNotLinked) {
+				// The refresh token is already dead. A failed local clear is retried on the next read.
+				_ = s.clearCloudSession(ctx, conn, userID)
 				return ErrCloudNotLinked
 			}
-			s.logCloud("refresh cloud session", err)
-			return ErrCloudUnavailable
+			return err
 		}
-
-		expires := s.currentTime().Add(fallbackAccessTTL)
-		if exp, ok := jwtExpiry(pair.AccessToken); ok {
-			expires = exp
-		}
-		if err = s.tokens.Save(ctx, conn, userID, oauthSession{
-			Access:    pair.AccessToken,
-			Refresh:   pair.RefreshToken,
-			ExpiresAt: expires,
-		}); err != nil {
-			s.logCloud("store cloud session", err)
-			return ErrCloudUnavailable
-		}
-		token = pair.AccessToken
+		token = updated.Access
 		return nil
 	})
 	if err != nil {
@@ -349,22 +439,62 @@ func accessStillValid(access string, stored time.Time, now time.Time) bool {
 	return !stored.IsZero() && stored.After(deadline)
 }
 
-func jwtExpiry(token string) (time.Time, bool) {
+type accessClaims struct {
+	Exp int64  `json:"exp"`
+	SID string `json:"sid"`
+}
+
+func accessClaimsOf(token string) (accessClaims, bool) {
 	parts := strings.Split(token, ".")
 	if len(parts) < 2 {
-		return time.Time{}, false
+		return accessClaims{}, false
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
-		return time.Time{}, false
+		return accessClaims{}, false
 	}
-	var claims struct {
-		Exp int64 `json:"exp"`
+	var claims accessClaims
+	if err = json.Unmarshal(payload, &claims); err != nil {
+		return accessClaims{}, false
 	}
-	if err = json.Unmarshal(payload, &claims); err != nil || claims.Exp == 0 {
+	return claims, true
+}
+
+func oauthSessionID(token string) (string, bool) {
+	claims, ok := accessClaimsOf(token)
+	if !ok {
+		return "", false
+	}
+	id, err := uuid.Parse(claims.SID)
+	if err != nil || id == uuid.Nil {
+		return "", false
+	}
+	return id.String(), true
+}
+
+func jwtExpiry(token string) (time.Time, bool) {
+	claims, ok := accessClaimsOf(token)
+	if !ok || claims.Exp == 0 {
 		return time.Time{}, false
 	}
 	return time.Unix(claims.Exp, 0), true
+}
+
+func (s *Service) sessionFromPair(pair oauth.TokenPair) oauthSession {
+	expires := s.currentTime().Add(fallbackAccessTTL)
+	if exp, ok := jwtExpiry(pair.AccessToken); ok {
+		expires = exp
+	}
+	return oauthSession{
+		Access:    pair.AccessToken,
+		Refresh:   pair.RefreshToken,
+		ExpiresAt: expires,
+	}
+}
+
+func identityUnauthorized(err error) bool {
+	var status *oauth.StatusError
+	return errors.As(err, &status) && status.Status == http.StatusUnauthorized
 }
 
 func userRefreshLockKey(id uuid.UUID) int64 {
