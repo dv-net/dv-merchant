@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- fix: `DELETE /v1/dv-admin/withdrawal/address-book` with `delete_withdrawal_rule` left the deleted address on the processing cold wallet list, so withdrawals to it were still allowed: the whitelist is now updated with the request code (an empty list clears it), and a manual multi-withdrawal rule pointing to the address is disabled, as in `DELETE /v1/dv-admin/withdrawal-wallet/{walletID}/addresses`
+- fix: an address book entry with a withdrawal rule for several currencies (an EVM or universal address) failed with "this code was already used" on processing with dv-signer: the processing whitelist is now updated once per request, all changed blockchains in one call with one TOTP code. Several blockchains need dv-processing 0.10.0-RC02 or later
 - fix: processing init does not store an empty admin secret when the processing client has none
 - feat: `GET /v1/dv-admin/console/owner-data` reads the linked account from the identity service (`GET /user`). `owner_id` stays the processing owner id. The identity user id is `identity_uuid`. `balance` and `telegram` are copied from the profile. The old `api.dv.net/owner-data` call is not used
 - feat: link a cloud account with an email code (`POST /v1/dv-admin/console/cloud-account/request-code`, `POST /v1/dv-admin/console/cloud-account/confirm`); `GET /v1/dv-admin/console/owner-data` is authorized only for that session. Identity service URL is `oauth.base_url` / `MERCHANT_OAUTH_BASE_URL` (default `https://gw.dv.net/id`)
