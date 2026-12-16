@@ -52,6 +52,7 @@ func FromDeleteAddressBookRequest(req withdrawal_requests.DeleteAddressBookReque
 		IsUniversal:          req.IsUniversal,
 		Address:              req.Address,
 		Blockchain:           req.Blockchain,
+		TOTP:                 req.TOTP,
 	}
 
 	if req.ID != nil {

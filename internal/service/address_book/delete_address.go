@@ -12,8 +12,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func (s *Service) deleteUniversalAddress(ctx context.Context, usr *models.User, address string, blockchain models.Blockchain, deleteWithdrawalRule bool) error {
+func (s *Service) deleteUniversalAddress(ctx context.Context, usr *models.User, address string, blockchain models.Blockchain, deleteWithdrawalRule bool, totp string) error {
 	return repos.BeginTxFunc(ctx, s.storage.PSQLConn(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+		changes := whitelistChanges{}
 		entries, err := s.storage.UserAddressBook().GetByUserAddressAndBlockchain(ctx, repo_user_address_book.GetByUserAddressAndBlockchainParams{
 			UserID:     usr.ID,
 			Address:    address,
@@ -35,7 +36,7 @@ func (s *Service) deleteUniversalAddress(ctx context.Context, usr *models.User, 
 			}
 
 			if deleteWithdrawalRule {
-				if err := s.cleanupWithdrawalRule(ctx, usr, entry, tx); err != nil {
+				if err := s.cleanupWithdrawalRule(ctx, usr, entry, changes, tx); err != nil {
 					return fmt.Errorf("failed to cleanup withdrawal rule for entry %s: %w", entry.ID, err)
 				}
 			}
@@ -47,14 +48,15 @@ func (s *Service) deleteUniversalAddress(ctx context.Context, usr *models.User, 
 				"blockchain", blockchain.String())
 		}
 
-		return nil
+		return s.updateProcessingWhitelist(ctx, usr, totp, changes, repos.WithTx(tx))
 	})
 }
 
-func (s *Service) deleteEVMAddress(ctx context.Context, usr *models.User, address string, deleteWithdrawalRule bool) error {
+func (s *Service) deleteEVMAddress(ctx context.Context, usr *models.User, address string, deleteWithdrawalRule bool, totp string) error {
 	var deletedCount int
 
 	err := repos.BeginTxFunc(ctx, s.storage.PSQLConn(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+		changes := whitelistChanges{}
 		entries, err := s.storage.UserAddressBook().GetByUserAndAddressAllCurrencies(ctx, repo_user_address_book.GetByUserAndAddressAllCurrenciesParams{
 			UserID:  usr.ID,
 			Address: address,
@@ -84,7 +86,7 @@ func (s *Service) deleteEVMAddress(ctx context.Context, usr *models.User, addres
 			}
 
 			if deleteWithdrawalRule {
-				if err := s.cleanupWithdrawalRule(ctx, usr, entry, tx); err != nil {
+				if err := s.cleanupWithdrawalRule(ctx, usr, entry, changes, tx); err != nil {
 					return fmt.Errorf("failed to cleanup withdrawal rule for entry %s: %w", entry.ID, err)
 				}
 			}
@@ -97,7 +99,7 @@ func (s *Service) deleteEVMAddress(ctx context.Context, usr *models.User, addres
 		}
 
 		deletedCount = len(evmEntries)
-		return nil
+		return s.updateProcessingWhitelist(ctx, usr, totp, changes, repos.WithTx(tx))
 	})
 	if err != nil {
 		return err
@@ -111,7 +113,9 @@ func (s *Service) deleteEVMAddress(ctx context.Context, usr *models.User, addres
 	return nil
 }
 
-func (s *Service) cleanupWithdrawalRule(ctx context.Context, usr *models.User, addressEntry *models.UserAddressBook, tx pgx.Tx) error {
+// cleanupWithdrawalRule removes the address from the withdrawal wallet of its currency
+// and records the blockchain in changes: the caller updates the processing whitelist.
+func (s *Service) cleanupWithdrawalRule(ctx context.Context, usr *models.User, addressEntry *models.UserAddressBook, changes whitelistChanges, tx pgx.Tx) error {
 	withdrawalWallet, err := s.withdrawalWalletService.GetWithdrawalWalletsByCurrencyID(ctx, usr, addressEntry.CurrencyID, repos.WithTx(tx))
 	if err != nil {
 		s.logger.Warnw("Withdrawal wallet not found for cleanup",
@@ -134,6 +138,14 @@ func (s *Service) cleanupWithdrawalRule(ctx context.Context, usr *models.User, a
 	err = s.storage.WithdrawalWalletAddresses(repos.WithTx(tx)).SoftDelete(ctx, withdrawalAddress.ID)
 	if err != nil {
 		return fmt.Errorf("failed to delete withdrawal wallet address: %w", err)
+	}
+
+	// A manual multi-withdrawal rule must not point to a removed address.
+	if err := s.storage.MultiWithdrawalRules(repos.WithTx(tx)).DisableIfManualAddressMissing(ctx, withdrawalWallet.ID); err != nil {
+		return fmt.Errorf("disable multi withdrawal rule: %w", err)
+	}
+	if err := changes.add(withdrawalWallet.ID, withdrawalWallet.Currency.Blockchain); err != nil {
+		return err
 	}
 
 	s.logger.Infow("Cleaned up withdrawal rule for address book entry",

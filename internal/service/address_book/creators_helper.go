@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/dv-net/dv-merchant/internal/models"
 	"github.com/dv-net/dv-merchant/internal/service/processing"
@@ -25,6 +27,7 @@ func (s *Service) createSingleAddress(ctx context.Context, params CreateAddressD
 	}
 
 	err = repos.BeginTxFunc(ctx, s.storage.PSQLConn(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+		changes := whitelistChanges{}
 		blockchain := params.Blockchain
 		if blockchain == nil {
 			currency, err := s.currencyService.GetCurrencyByID(ctx, params.CurrencyID)
@@ -72,7 +75,7 @@ func (s *Service) createSingleAddress(ctx context.Context, params CreateAddressD
 
 			// Check if we need to create/restore a withdrawal rule
 			if params.CreateWithdrawalRule {
-				if err := s.restoreWithdrawalRule(ctx, address, user, params.TOTP, repos.WithTx(tx)); err != nil {
+				if err := s.restoreWithdrawalRule(ctx, address, user, changes, repos.WithTx(tx)); err != nil {
 					return fmt.Errorf("failed to create withdrawal rule: %w", err)
 				}
 			}
@@ -83,13 +86,13 @@ func (s *Service) createSingleAddress(ctx context.Context, params CreateAddressD
 			}
 			// Check if we need to create/restore a withdrawal rule
 			if params.CreateWithdrawalRule {
-				if err := s.restoreWithdrawalRule(ctx, address, user, params.TOTP, repos.WithTx(tx)); err != nil {
+				if err := s.restoreWithdrawalRule(ctx, address, user, changes, repos.WithTx(tx)); err != nil {
 					return fmt.Errorf("failed to create withdrawal rule: %w", err)
 				}
 			}
 		}
 
-		return nil
+		return s.updateProcessingWhitelist(ctx, user, params.TOTP, changes, repos.WithTx(tx))
 	})
 	if err != nil {
 		return nil, err
@@ -125,6 +128,7 @@ func (s *Service) createUniversalAddress(ctx context.Context, params CreateAddre
 	var firstAddress *models.UserAddressBook
 
 	err = repos.BeginTxFunc(ctx, s.storage.PSQLConn(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+		changes := whitelistChanges{}
 		for _, currency := range currencies {
 			currencyParams := params
 			currencyParams.CurrencyID = currency.ID
@@ -136,7 +140,7 @@ func (s *Service) createUniversalAddress(ctx context.Context, params CreateAddre
 				currency,
 				params.Blockchain,
 				user,
-				params.TOTP,
+				changes,
 				params.CreateWithdrawalRule,
 				repos.WithTx(tx),
 			)
@@ -148,7 +152,7 @@ func (s *Service) createUniversalAddress(ctx context.Context, params CreateAddre
 				firstAddress = address
 			}
 		}
-		return nil
+		return s.updateProcessingWhitelist(ctx, user, params.TOTP, changes, repos.WithTx(tx))
 	})
 	if err != nil {
 		return nil, err
@@ -189,6 +193,7 @@ func (s *Service) createEVMAddress(ctx context.Context, params CreateAddressDTO)
 	var totalCurrencyCount int
 
 	err := repos.BeginTxFunc(ctx, s.storage.PSQLConn(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+		changes := whitelistChanges{}
 		for _, blockchain := range evmBlockchains {
 			currencies, err := s.currencyService.GetCurrenciesByBlockchain(ctx, blockchain)
 			if err != nil {
@@ -210,7 +215,7 @@ func (s *Service) createEVMAddress(ctx context.Context, params CreateAddressDTO)
 					currency,
 					&blockchain,
 					user,
-					params.TOTP,
+					changes,
 					params.CreateWithdrawalRule,
 					repos.WithTx(tx),
 				)
@@ -225,7 +230,7 @@ func (s *Service) createEVMAddress(ctx context.Context, params CreateAddressDTO)
 				totalCurrencyCount++
 			}
 		}
-		return nil
+		return s.updateProcessingWhitelist(ctx, user, params.TOTP, changes, repos.WithTx(tx))
 	})
 	if err != nil {
 		return nil, err
@@ -315,7 +320,9 @@ func (s *Service) createNewAddressEntry(ctx context.Context, params CreateAddres
 	return address, nil
 }
 
-func (s *Service) createWithdrawalRule(ctx context.Context, addressEntry *models.UserAddressBook, user *models.User, totp string, opts ...repos.Option) error {
+// createWithdrawalRule adds the address to the withdrawal wallet of its currency and
+// records the blockchain in changes: the caller updates the processing whitelist.
+func (s *Service) createWithdrawalRule(ctx context.Context, addressEntry *models.UserAddressBook, user *models.User, changes whitelistChanges, opts ...repos.Option) error {
 	withdrawalWallet, err := s.withdrawalWalletService.GetWithdrawalWalletsByCurrencyID(ctx, user, addressEntry.CurrencyID, opts...)
 	if err != nil {
 		return fmt.Errorf("failed to get withdrawal wallet: %w", err)
@@ -344,9 +351,8 @@ func (s *Service) createWithdrawalRule(ctx context.Context, addressEntry *models
 		return fmt.Errorf("failed to create withdrawal wallet address with address book (withdrawal_wallet_id=%s): %w", withdrawalWallet.ID, err)
 	}
 
-	// Update processing whitelist with the new address
-	if err := s.updateProcessingWhitelist(ctx, withdrawalWallet.ID, withdrawalWallet.Currency.Blockchain, user, totp, opts...); err != nil {
-		return fmt.Errorf("failed to update processing whitelist: %w", err)
+	if err := changes.add(withdrawalWallet.ID, withdrawalWallet.Currency.Blockchain); err != nil {
+		return err
 	}
 
 	s.logger.Infow("Created withdrawal rule for address book entry",
@@ -357,7 +363,9 @@ func (s *Service) createWithdrawalRule(ctx context.Context, addressEntry *models
 	return nil
 }
 
-func (s *Service) restoreWithdrawalRule(ctx context.Context, addressEntry *models.UserAddressBook, user *models.User, totp string, opts ...repos.Option) error {
+// restoreWithdrawalRule creates or restores the withdrawal rule of the address and
+// records the blockchain in changes: the caller updates the processing whitelist.
+func (s *Service) restoreWithdrawalRule(ctx context.Context, addressEntry *models.UserAddressBook, user *models.User, changes whitelistChanges, opts ...repos.Option) error {
 	withdrawalWallet, err := s.withdrawalWalletService.GetWithdrawalWalletsByCurrencyID(ctx, user, addressEntry.CurrencyID, opts...)
 	if err != nil {
 		return fmt.Errorf("failed to get withdrawal wallet: %w", err)
@@ -376,7 +384,7 @@ func (s *Service) restoreWithdrawalRule(ctx context.Context, addressEntry *model
 			"address", addressEntry.Address,
 			"currency", addressEntry.CurrencyID,
 			"user_id", addressEntry.UserID)
-		return s.createWithdrawalRule(ctx, addressEntry, user, totp, opts...)
+		return s.createWithdrawalRule(ctx, addressEntry, user, changes, opts...)
 	}
 
 	if !withdrawalAddress.DeletedAt.Valid {
@@ -403,9 +411,8 @@ func (s *Service) restoreWithdrawalRule(ctx context.Context, addressEntry *model
 		return fmt.Errorf("failed to restore withdrawal wallet address: %w", err)
 	}
 
-	// Update processing whitelist after restoration
-	if err := s.updateProcessingWhitelist(ctx, withdrawalWallet.ID, withdrawalWallet.Currency.Blockchain, user, totp, opts...); err != nil {
-		return fmt.Errorf("failed to update processing whitelist: %w", err)
+	if err := changes.add(withdrawalWallet.ID, withdrawalWallet.Currency.Blockchain); err != nil {
+		return err
 	}
 
 	s.logger.Infow("Restored soft-deleted withdrawal rule for address book entry",
@@ -427,7 +434,11 @@ func (s *Service) addWithdrawalRuleForSimpleAddress(ctx context.Context, userID 
 	}
 
 	return repos.BeginTxFunc(ctx, s.storage.PSQLConn(), pgx.TxOptions{}, func(tx pgx.Tx) error {
-		return s.restoreWithdrawalRule(ctx, addressEntry, user, totp, repos.WithTx(tx))
+		changes := whitelistChanges{}
+		if err := s.restoreWithdrawalRule(ctx, addressEntry, user, changes, repos.WithTx(tx)); err != nil {
+			return err
+		}
+		return s.updateProcessingWhitelist(ctx, user, totp, changes, repos.WithTx(tx))
 	})
 }
 
@@ -448,8 +459,9 @@ func (s *Service) addWithdrawalRulesForUniversalAddress(ctx context.Context, use
 	var rulesCreated int
 
 	err = repos.BeginTxFunc(ctx, s.storage.PSQLConn(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+		changes := whitelistChanges{}
 		for _, entry := range entries {
-			if err := s.restoreWithdrawalRule(ctx, entry, user, totp, repos.WithTx(tx)); err != nil {
+			if err := s.restoreWithdrawalRule(ctx, entry, user, changes, repos.WithTx(tx)); err != nil {
 				return fmt.Errorf("failed to restore/create withdrawal rule for currency %s: %w", entry.CurrencyID, err)
 			}
 
@@ -462,7 +474,7 @@ func (s *Service) addWithdrawalRulesForUniversalAddress(ctx context.Context, use
 				"user_id", userID)
 		}
 
-		return nil
+		return s.updateProcessingWhitelist(ctx, user, totp, changes, repos.WithTx(tx))
 	})
 	if err != nil {
 		return err
@@ -501,8 +513,9 @@ func (s *Service) addWithdrawalRulesForEVMAddress(ctx context.Context, userID uu
 	var rulesCreated int
 
 	err = repos.BeginTxFunc(ctx, s.storage.PSQLConn(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+		changes := whitelistChanges{}
 		for _, entry := range evmEntries {
-			if err := s.restoreWithdrawalRule(ctx, entry, user, totp, repos.WithTx(tx)); err != nil {
+			if err := s.restoreWithdrawalRule(ctx, entry, user, changes, repos.WithTx(tx)); err != nil {
 				return fmt.Errorf("failed to restore/create withdrawal rule for currency %s: %w", entry.CurrencyID, err)
 			}
 
@@ -515,7 +528,7 @@ func (s *Service) addWithdrawalRulesForEVMAddress(ctx context.Context, userID uu
 				"user_id", userID)
 		}
 
-		return nil
+		return s.updateProcessingWhitelist(ctx, user, totp, changes, repos.WithTx(tx))
 	})
 	if err != nil {
 		return err
@@ -537,7 +550,7 @@ func (s *Service) handleAddressCreation(
 	currency *models.Currency,
 	blockchain *models.Blockchain,
 	user *models.User,
-	totp string,
+	changes whitelistChanges,
 	createWithdrawalRule bool,
 	opts ...repos.Option,
 ) (*models.UserAddressBook, error) {
@@ -554,12 +567,12 @@ func (s *Service) handleAddressCreation(
 	var address *models.UserAddressBook
 
 	if exists {
-		address, err = s.handleExistingAddress(ctx, params, addressBookType, user, totp, createWithdrawalRule, opts...)
+		address, err = s.handleExistingAddress(ctx, params, addressBookType, user, changes, createWithdrawalRule, opts...)
 		if err != nil {
 			return nil, fmt.Errorf("failed to handle existing address: %w", err)
 		}
 	} else {
-		address, err = s.handleNewAddress(ctx, params, blockchain, user, totp, createWithdrawalRule, opts...)
+		address, err = s.handleNewAddress(ctx, params, blockchain, user, changes, createWithdrawalRule, opts...)
 		if err != nil {
 			return nil, fmt.Errorf("failed to handle new address: %w", err)
 		}
@@ -568,7 +581,7 @@ func (s *Service) handleAddressCreation(
 	return address, nil
 }
 
-func (s *Service) handleExistingAddress(ctx context.Context, params CreateAddressDTO, addressBookType models.AddressBookType, user *models.User, totp string, createWithdrawalRule bool, opts ...repos.Option) (*models.UserAddressBook, error) {
+func (s *Service) handleExistingAddress(ctx context.Context, params CreateAddressDTO, addressBookType models.AddressBookType, user *models.User, changes whitelistChanges, createWithdrawalRule bool, opts ...repos.Option) (*models.UserAddressBook, error) {
 	address, err := s.storage.UserAddressBook(opts...).GetByUserAndAddress(ctx, repo_user_address_book.GetByUserAndAddressParams{
 		UserID:     params.UserID,
 		Address:    params.Address,
@@ -589,52 +602,64 @@ func (s *Service) handleExistingAddress(ctx context.Context, params CreateAddres
 	}
 
 	if createWithdrawalRule {
-		if err := s.restoreWithdrawalRule(ctx, address, user, totp, opts...); err != nil {
+		if err := s.restoreWithdrawalRule(ctx, address, user, changes, opts...); err != nil {
 			return nil, fmt.Errorf("failed to create withdrawal rule for old entry: %w", err)
 		}
 	}
 	return address, nil
 }
 
-func (s *Service) handleNewAddress(ctx context.Context, params CreateAddressDTO, blockchain *models.Blockchain, user *models.User, totp string, createWithdrawalRule bool, opts ...repos.Option) (*models.UserAddressBook, error) {
+func (s *Service) handleNewAddress(ctx context.Context, params CreateAddressDTO, blockchain *models.Blockchain, user *models.User, changes whitelistChanges, createWithdrawalRule bool, opts ...repos.Option) (*models.UserAddressBook, error) {
 	address, err := s.createNewAddressEntry(ctx, params, blockchain, opts...)
 	if err != nil {
 		return nil, err
 	}
 	if createWithdrawalRule {
-		if err := s.restoreWithdrawalRule(ctx, address, user, totp, opts...); err != nil {
+		if err := s.restoreWithdrawalRule(ctx, address, user, changes, opts...); err != nil {
 			return nil, fmt.Errorf("failed to create withdrawal rule for new entry: %w", err)
 		}
 	}
 	return address, nil
 }
 
-func (s *Service) updateProcessingWhitelist(ctx context.Context, walletID uuid.UUID, blockchain *models.Blockchain, user *models.User, totp string, opts ...repos.Option) error {
-	addresses, err := s.storage.WithdrawalWalletAddresses(opts...).GetWithdrawalWalletsByBlockchain(ctx, repo_withdrawal_wallet_addresses.GetWithdrawalWalletsByBlockchainParams{
-		Blockchain: *blockchain,
-		UserID:     user.ID,
-	})
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return fmt.Errorf("failed to get withdrawal wallet addresses: %w", err)
-	}
+// whitelistChanges collects the blockchains whose withdrawal addresses changed in one
+// user action: the processing whitelist is updated once at its end, since dv-signer
+// accepts a TOTP code only once.
+type whitelistChanges map[models.Blockchain]struct{}
 
-	// If no addresses exist yet, there's nothing to update in the processing whitelist
-	if errors.Is(err, pgx.ErrNoRows) || len(addresses) == 0 {
-		s.logger.Infow("No withdrawal wallet addresses found, skipping processing whitelist update",
-			"wallet_id", walletID,
-			"user_id", user.ID,
-			"blockchain", blockchain)
+func (c whitelistChanges) add(walletID uuid.UUID, blockchain *models.Blockchain) error {
+	if blockchain == nil {
+		return fmt.Errorf("currency of withdrawal wallet %s has no blockchain", walletID)
+	}
+	c[*blockchain] = struct{}{}
+	return nil
+}
+
+// updateProcessingWhitelist sends the withdrawal addresses of the changed blockchains to
+// processing in one call with the code.
+func (s *Service) updateProcessingWhitelist(ctx context.Context, user *models.User, totp string, changes whitelistChanges, opts ...repos.Option) error {
+	if len(changes) == 0 {
 		return nil
 	}
 
-	params := processing.AttachOwnerColdWalletsParams{
-		OwnerID:    user.ProcessingOwnerID.UUID,
-		Blockchain: *blockchain,
-		Addresses:  addresses,
-		TOTP:       totp,
+	items := make([]processing.ColdWalletsOfBlockchain, 0, len(changes))
+	for _, blockchain := range slices.Sorted(maps.Keys(changes)) {
+		addresses, err := s.storage.WithdrawalWalletAddresses(opts...).GetWithdrawalWalletsByBlockchain(ctx, repo_withdrawal_wallet_addresses.GetWithdrawalWalletsByBlockchainParams{
+			Blockchain: blockchain,
+			UserID:     user.ID,
+		})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("failed to get withdrawal wallet addresses of %s: %w", blockchain, err)
+		}
+		// an empty list clears the whitelist of the blockchain (the last address was removed)
+		items = append(items, processing.ColdWalletsOfBlockchain{Blockchain: blockchain, Addresses: addresses})
 	}
 
-	err = s.processingWalletService.AttachOwnerColdWallets(ctx, params)
+	err := s.processingWalletService.AttachOwnerColdWallets(ctx, processing.AttachOwnerColdWalletsParams{
+		OwnerID: user.ProcessingOwnerID.UUID,
+		Items:   items,
+		TOTP:    totp,
+	})
 	if err != nil {
 		return fmt.Errorf("update withdrawal wallet processing whitelist: %w", err)
 	}

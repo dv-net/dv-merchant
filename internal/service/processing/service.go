@@ -227,15 +227,9 @@ func (s *Service) AttachOwnerColdWallets(ctx context.Context, params AttachOwner
 		return ErrServiceNotInitialized
 	}
 
-	blockchain, err := params.Blockchain.ToPb()
+	req, err := attachColdWalletsRequest(params)
 	if err != nil {
 		return err
-	}
-	req := &walletv1.AttachOwnerColdWalletsRequest{
-		OwnerId:    params.OwnerID.String(),
-		Blockchain: blockchain,
-		Addresses:  params.Addresses,
-		Totp:       params.TOTP,
 	}
 	_, err = s.processingService.Wallet().AttachOwnerColdWallets(
 		ctx,
@@ -243,6 +237,31 @@ func (s *Service) AttachOwnerColdWallets(ctx context.Context, params AttachOwner
 	)
 
 	return err
+}
+
+// attachColdWalletsRequest builds the request: one blockchain in the single blockchain
+// form, which processing before 0.10.0-RC02 understands too, several in items.
+func attachColdWalletsRequest(params AttachOwnerColdWalletsParams) (*walletv1.AttachOwnerColdWalletsRequest, error) {
+	req := &walletv1.AttachOwnerColdWalletsRequest{
+		OwnerId: params.OwnerID.String(),
+		Totp:    params.TOTP,
+	}
+	items := params.Items
+	if len(items) == 0 {
+		items = []ColdWalletsOfBlockchain{{Blockchain: params.Blockchain, Addresses: params.Addresses}}
+	}
+	for _, item := range items {
+		blockchain, err := item.Blockchain.ToPb()
+		if err != nil {
+			return nil, err
+		}
+		if len(items) == 1 {
+			req.Blockchain, req.Addresses = blockchain, item.Addresses
+			break
+		}
+		req.Items = append(req.Items, &walletv1.ColdWalletsOfBlockchain{Blockchain: blockchain, Addresses: item.Addresses})
+	}
+	return req, nil
 }
 
 func (s *Service) GetOwnerColdWallets(ctx context.Context, params GetOwnerColdWalletsParams) ([]BlockchainWalletsList, error) {

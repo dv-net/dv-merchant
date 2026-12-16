@@ -51,6 +51,8 @@ type DeleteAddressDTO struct {
 	DeleteWithdrawalRule bool               `json:"delete_withdrawal_rule"`
 	IsEVM                bool               `json:"is_evm"`
 	IsUniversal          bool               `json:"is_universal"`
+	// TOTP updates the processing whitelist when withdrawal rules are deleted.
+	TOTP string `json:"-"`
 }
 
 type AddWithdrawalRuleDTO struct {
