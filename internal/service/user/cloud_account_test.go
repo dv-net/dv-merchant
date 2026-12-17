@@ -210,6 +210,7 @@ func TestIdentityUnauthorizedDoesNotClearCloudSession(t *testing.T) {
 	require.Equal(t, 0, tokens.clears)
 	require.Equal(t, "refresh", tokens.session.Refresh)
 	require.Equal(t, []string{access}, identity.userTokens)
+	require.Equal(t, 0, identity.addressCalls)
 	require.Equal(t, 0, admin.ownerCalls)
 }
 
@@ -242,6 +243,7 @@ func TestOwnerDataUsesIdentityAccount(t *testing.T) {
 	require.NotNil(t, data.Telegram)
 	require.Equal(t, "desk", *data.Telegram)
 	require.Equal(t, []string{access}, identity.userTokens)
+	require.Equal(t, 0, identity.addressCalls)
 	require.NotContains(t, identity.userTokens, "legacy-token")
 	require.Equal(t, 0, admin.ownerCalls)
 }
@@ -255,6 +257,75 @@ func TestOwnerDataIdentityFailureStaysUnavailable(t *testing.T) {
 	svc.clock = func() time.Time { return now }
 
 	_, err := svc.GetOwnerData(context.Background(), &models.User{ID: uuid.New()})
+	require.ErrorIs(t, err, ErrCloudUnavailable)
+	require.Equal(t, 0, tokens.clears)
+	require.Equal(t, 0, identity.addressCalls)
+}
+
+func TestTopUpAddressesUsesIdentity(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	access := unsignedJWT(now.Add(10 * time.Minute).Unix())
+	identity := &fakeIdentity{addresses: []oauth.TopUpAddress{{
+		CurrencyID: "USDT.Tron",
+		Blockchain: "tron",
+		Address:    "TAddress",
+	}}}
+	tokens := &memTokens{session: oauthSession{Access: access, Refresh: "refresh", ExpiresAt: now.Add(10 * time.Minute)}}
+	svc := testCloudService(identity, &memInstall{}, tokens, &recordingAdmin{})
+	svc.clock = func() time.Time { return now }
+
+	addresses, err := svc.GetTopUpAddresses(context.Background(), &models.User{ID: uuid.New()})
+	require.NoError(t, err)
+	require.Equal(t, []TopUpAddress{{
+		CurrencyID: "USDT.Tron",
+		Blockchain: "tron",
+		Address:    "TAddress",
+	}}, addresses)
+	require.Equal(t, []string{access}, identity.addressTokens)
+	require.Equal(t, 0, identity.userCalls)
+}
+
+func TestTopUpAddressesWhenNotLinked(t *testing.T) {
+	identity := &fakeIdentity{}
+	svc := testCloudService(identity, &memInstall{}, &memTokens{}, &recordingAdmin{})
+
+	_, err := svc.GetTopUpAddresses(context.Background(), &models.User{ID: uuid.New()})
+	require.ErrorIs(t, err, ErrCloudNotLinked)
+	require.Equal(t, 0, identity.addressCalls)
+}
+
+func TestTopUpAddressesFailureStaysUnavailable(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	access := unsignedJWT(now.Add(10 * time.Minute).Unix())
+	identity := &fakeIdentity{
+		user:          oauth.User{UUID: uuid.MustParse("22222222-2222-2222-2222-222222222222")},
+		addressStatus: http.StatusBadGateway,
+	}
+	tokens := &memTokens{session: oauthSession{Access: access, Refresh: "refresh", ExpiresAt: now.Add(10 * time.Minute)}}
+	svc := testCloudService(identity, &memInstall{}, tokens, &recordingAdmin{})
+	svc.clock = func() time.Time { return now }
+
+	_, err := svc.GetTopUpAddresses(context.Background(), &models.User{ID: uuid.New()})
+	require.ErrorIs(t, err, ErrCloudUnavailable)
+	require.Equal(t, 0, tokens.clears)
+	require.Equal(t, []string{access}, identity.addressTokens)
+}
+
+func TestTopUpAddressesRejectsIncompleteAddress(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	access := unsignedJWT(now.Add(10 * time.Minute).Unix())
+	identity := &fakeIdentity{
+		user: oauth.User{UUID: uuid.MustParse("22222222-2222-2222-2222-222222222222")},
+		addresses: []oauth.TopUpAddress{{
+			CurrencyID: "USDT.Tron",
+			Blockchain: "tron",
+		}},
+	}
+	tokens := &memTokens{session: oauthSession{Access: access, Refresh: "refresh", ExpiresAt: now.Add(10 * time.Minute)}}
+	svc := testCloudService(identity, &memInstall{}, tokens, &recordingAdmin{})
+	svc.clock = func() time.Time { return now }
+
+	_, err := svc.GetTopUpAddresses(context.Background(), &models.User{ID: uuid.New()})
 	require.ErrorIs(t, err, ErrCloudUnavailable)
 	require.Equal(t, 0, tokens.clears)
 }
@@ -366,14 +437,18 @@ type fakeIdentity struct {
 	requestCalls   int
 	refreshCalls   int
 	userCalls      int
+	addressCalls   int
 	requestStatus  int
 	exchangeStatus int
 	refreshStatus  int
 	userStatus     int
+	addressStatus  int
 	exchange       oauth.TokenPair
 	refresh        oauth.TokenPair
 	user           oauth.User
+	addresses      []oauth.TopUpAddress
 	userTokens     []string
+	addressTokens  []string
 	lastEmail      string
 	lastClient     string
 	lastSecret     string
@@ -429,6 +504,20 @@ func (f *fakeIdentity) CurrentUser(_ context.Context, accessToken string) (oauth
 		return oauth.User{}, &oauth.StatusError{Status: f.userStatus}
 	}
 	return f.user, nil
+}
+
+func (f *fakeIdentity) TopUpAddresses(_ context.Context, accessToken string) ([]oauth.TopUpAddress, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.addressCalls++
+	f.addressTokens = append(f.addressTokens, accessToken)
+	if f.addressStatus != 0 {
+		return nil, &oauth.StatusError{Status: f.addressStatus}
+	}
+	if f.addresses == nil {
+		return []oauth.TopUpAddress{}, nil
+	}
+	return f.addresses, nil
 }
 
 type recordingAdmin struct {
