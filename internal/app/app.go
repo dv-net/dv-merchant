@@ -58,7 +58,7 @@ func Run(ctx context.Context, conf *config.Config, l logger.Logger, currentAppVe
 		}()
 	}
 
-	srv := server.NewServer(conf.HTTP, services, lg)
+	srv := server.NewServer(conf, services, st.KeyValue(), lg)
 
 	lg.Info("Dv-merchant Server Start")
 
