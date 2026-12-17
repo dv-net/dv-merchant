@@ -95,11 +95,14 @@ func TestConfirmStoresTokensAndReturnsNone(t *testing.T) {
 	identity := &fakeIdentity{exchange: oauth.TokenPair{AccessToken: "access-secret", RefreshToken: "refresh-secret"}}
 	install := &memInstall{uuid: "stored-client", secret: "stored-secret", uuidRow: true, secretRow: true}
 	tokens := &memTokens{}
+	locks := &memLock{}
 	user := &models.User{ID: uuid.New()}
 	svc := testCloudService(identity, install, tokens, &recordingAdmin{})
+	svc.locks = locks
 
 	err := svc.ConfirmCloudEmailCode(context.Background(), user, "owner@example.com", " 123456 ")
 	require.NoError(t, err)
+	require.Equal(t, []int64{userRefreshLockKey(user.ID)}, locks.keys)
 	require.Equal(t, 1, tokens.saves)
 	require.Equal(t, "access-secret", tokens.session.Access)
 	require.Equal(t, "refresh-secret", tokens.session.Refresh)
@@ -259,6 +262,244 @@ func TestOwnerDataIdentityFailureStaysUnavailable(t *testing.T) {
 	require.Equal(t, 0, tokens.clears)
 }
 
+func TestUnlinkRevokesOnlyThisSession(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	const sessionID = "33333333-3333-3333-3333-333333333333"
+	access := unsignedJWTWithSession(now.Add(10*time.Minute).Unix(), sessionID)
+	identity := &fakeIdentity{}
+	tokens := &memTokens{session: oauthSession{Access: access, Refresh: "refresh", ExpiresAt: now.Add(10 * time.Minute)}}
+	install := &memInstall{uuid: "stored-client", secret: "stored-secret", uuidRow: true, secretRow: true}
+	locks := &memLock{}
+	user := &models.User{ID: uuid.New()}
+	svc := testCloudService(identity, install, tokens, &recordingAdmin{})
+	svc.locks = locks
+	svc.clock = func() time.Time { return now }
+
+	err := svc.UnlinkCloudAccount(context.Background(), user)
+	require.NoError(t, err)
+	require.Equal(t, []int64{userRefreshLockKey(user.ID)}, locks.keys)
+	require.Equal(t, 0, identity.refreshCalls)
+	require.Equal(t, 1, identity.revokeCalls)
+	require.Equal(t, sessionID, identity.revokedSession)
+	require.Equal(t, access, identity.revokedToken)
+	require.Equal(t, 1, tokens.clears)
+	require.Empty(t, tokens.session.Refresh)
+	require.Equal(t, 0, install.saves)
+	require.Equal(t, "stored-secret", install.secret)
+
+	data, err := svc.GetOwnerData(context.Background(), user)
+	require.NoError(t, err)
+	require.False(t, data.IsAuthorized)
+}
+
+func TestUnlinkRefreshesBeforeRevoke(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	const sessionID = "44444444-4444-4444-4444-444444444444"
+	fresh := unsignedJWTWithSession(now.Add(10*time.Minute).Unix(), sessionID)
+	identity := &fakeIdentity{refresh: oauth.TokenPair{AccessToken: fresh, RefreshToken: "rotated-refresh"}}
+	tokens := &memTokens{session: oauthSession{
+		Access:    unsignedJWT(now.Add(-time.Minute).Unix()),
+		Refresh:   "old-refresh",
+		ExpiresAt: now.Add(-time.Minute),
+	}}
+	svc := testCloudService(identity, &memInstall{}, tokens, &recordingAdmin{})
+	svc.clock = func() time.Time { return now }
+
+	err := svc.UnlinkCloudAccount(context.Background(), &models.User{ID: uuid.New()})
+	require.NoError(t, err)
+	require.Equal(t, 1, identity.refreshCalls)
+	require.Equal(t, "old-refresh", identity.lastRefresh)
+	require.Equal(t, 1, identity.revokeCalls)
+	require.Equal(t, sessionID, identity.revokedSession)
+	require.Equal(t, fresh, identity.revokedToken)
+	require.Equal(t, 1, tokens.clears)
+	require.Empty(t, tokens.session.Refresh)
+}
+
+func TestUnlinkKeepsRotatedTokenWhenRevokeFails(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	const sessionID = "55555555-5555-5555-5555-555555555555"
+	fresh := unsignedJWTWithSession(now.Add(10*time.Minute).Unix(), sessionID)
+	identity := &fakeIdentity{
+		refresh:      oauth.TokenPair{AccessToken: fresh, RefreshToken: "rotated-refresh"},
+		revokeStatus: http.StatusBadGateway,
+	}
+	tokens := &memTokens{session: oauthSession{Access: "stale", Refresh: "old-refresh", ExpiresAt: now.Add(-time.Hour)}}
+	svc := testCloudService(identity, &memInstall{}, tokens, &recordingAdmin{})
+	svc.clock = func() time.Time { return now }
+
+	err := svc.UnlinkCloudAccount(context.Background(), &models.User{ID: uuid.New()})
+	require.ErrorIs(t, err, ErrCloudUnavailable)
+	require.Equal(t, 1, identity.revokeCalls)
+	require.Equal(t, fresh, identity.revokedToken)
+	require.Equal(t, 0, tokens.clears)
+	require.Equal(t, "rotated-refresh", tokens.session.Refresh)
+	require.Equal(t, fresh, tokens.session.Access)
+}
+
+func TestUnlinkClearsWhenIdentitySessionIsAlreadyGone(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name          string
+		refreshStatus int
+		revokeStatus  int
+		access        string
+	}{
+		{name: "refresh rejected", refreshStatus: http.StatusUnauthorized, access: unsignedJWT(now.Add(-time.Minute).Unix())},
+		{
+			name:          "revoke rejected",
+			refreshStatus: http.StatusUnauthorized,
+			revokeStatus:  http.StatusUnauthorized,
+			access:        unsignedJWTWithSession(now.Add(10*time.Minute).Unix(), "33333333-3333-3333-3333-333333333333"),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			identity := &fakeIdentity{refreshStatus: tt.refreshStatus, revokeStatus: tt.revokeStatus}
+			tokens := &memTokens{session: oauthSession{Access: tt.access, Refresh: "refresh", ExpiresAt: now.Add(10 * time.Minute)}}
+			svc := testCloudService(identity, &memInstall{}, tokens, &recordingAdmin{})
+			svc.clock = func() time.Time { return now }
+
+			err := svc.UnlinkCloudAccount(context.Background(), &models.User{ID: uuid.New()})
+			require.NoError(t, err)
+			require.Equal(t, 1, tokens.clears)
+			require.Empty(t, tokens.session.Refresh)
+			if tt.revokeStatus == 0 {
+				require.Equal(t, 0, identity.revokeCalls)
+			}
+			if tt.revokeStatus != 0 {
+				require.Equal(t, 1, identity.refreshCalls)
+			}
+		})
+	}
+}
+
+func TestUnlinkRefreshesWhenLiveRevokeIsRejected(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	const oldSession = "33333333-3333-3333-3333-333333333333"
+	const newSession = "44444444-4444-4444-4444-444444444444"
+	access := unsignedJWTWithSession(now.Add(10*time.Minute).Unix(), oldSession)
+	fresh := unsignedJWTWithSession(now.Add(10*time.Minute).Unix(), newSession)
+	identity := &fakeIdentity{
+		refresh:         oauth.TokenPair{AccessToken: fresh, RefreshToken: "rotated-refresh"},
+		revokeStatus:    http.StatusUnauthorized,
+		revokeFailLimit: 1,
+	}
+	tokens := &memTokens{session: oauthSession{Access: access, Refresh: "old-refresh", ExpiresAt: now.Add(10 * time.Minute)}}
+	svc := testCloudService(identity, &memInstall{}, tokens, &recordingAdmin{})
+	svc.clock = func() time.Time { return now }
+
+	err := svc.UnlinkCloudAccount(context.Background(), &models.User{ID: uuid.New()})
+	require.NoError(t, err)
+	require.Equal(t, 1, identity.refreshCalls)
+	require.Equal(t, 2, identity.revokeCalls)
+	require.Equal(t, newSession, identity.revokedSession)
+	require.Equal(t, fresh, identity.revokedToken)
+	require.Equal(t, 1, tokens.clears)
+	require.Empty(t, tokens.session.Refresh)
+}
+
+func TestUnlinkKeepsLiveTokenWhenRefreshFailsAfterRejectedRevoke(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	access := unsignedJWTWithSession(now.Add(10*time.Minute).Unix(), "33333333-3333-3333-3333-333333333333")
+	identity := &fakeIdentity{revokeStatus: http.StatusUnauthorized, refreshStatus: http.StatusBadGateway}
+	tokens := &memTokens{session: oauthSession{Access: access, Refresh: "old-refresh", ExpiresAt: now.Add(10 * time.Minute)}}
+	svc := testCloudService(identity, &memInstall{}, tokens, &recordingAdmin{})
+	svc.clock = func() time.Time { return now }
+
+	err := svc.UnlinkCloudAccount(context.Background(), &models.User{ID: uuid.New()})
+	require.ErrorIs(t, err, ErrCloudUnavailable)
+	require.Equal(t, 1, identity.revokeCalls)
+	require.Equal(t, 1, identity.refreshCalls)
+	require.Equal(t, 0, tokens.clears)
+	require.Equal(t, access, tokens.session.Access)
+	require.Equal(t, "old-refresh", tokens.session.Refresh)
+}
+
+func TestUnlinkKeepsTokensWhenSessionCannotBeRevoked(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	live := unsignedJWT(now.Add(10 * time.Minute).Unix())
+	expired := unsignedJWT(now.Add(-time.Minute).Unix())
+	rotated := unsignedJWT(now.Add(10 * time.Minute).Unix())
+
+	tests := []struct {
+		name          string
+		access        string
+		refresh       string
+		refreshStatus int
+		refreshed     oauth.TokenPair
+		wantAccess    string
+		wantRefresh   string
+		refreshCalls  int
+	}{
+		{
+			name:        "live token without session id",
+			access:      live,
+			wantAccess:  live,
+			wantRefresh: "",
+		},
+		{
+			name:          "live token whose refresh is rejected",
+			access:        live,
+			refresh:       "old-refresh",
+			refreshStatus: http.StatusUnauthorized,
+			wantAccess:    live,
+			wantRefresh:   "old-refresh",
+			refreshCalls:  1,
+		},
+		{
+			name:          "refresh unavailable",
+			access:        expired,
+			refresh:       "old-refresh",
+			refreshStatus: http.StatusBadGateway,
+			wantAccess:    expired,
+			wantRefresh:   "old-refresh",
+			refreshCalls:  1,
+		},
+		{
+			name:         "rotated token without session id",
+			access:       expired,
+			refresh:      "old-refresh",
+			refreshed:    oauth.TokenPair{AccessToken: rotated, RefreshToken: "rotated-refresh"},
+			wantAccess:   rotated,
+			wantRefresh:  "rotated-refresh",
+			refreshCalls: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			expires := now.Add(10 * time.Minute)
+			if tt.access == expired {
+				expires = now.Add(-time.Hour)
+			}
+			identity := &fakeIdentity{refresh: tt.refreshed, refreshStatus: tt.refreshStatus}
+			tokens := &memTokens{session: oauthSession{Access: tt.access, Refresh: tt.refresh, ExpiresAt: expires}}
+			svc := testCloudService(identity, &memInstall{}, tokens, &recordingAdmin{})
+			svc.clock = func() time.Time { return now }
+
+			err := svc.UnlinkCloudAccount(context.Background(), &models.User{ID: uuid.New()})
+			require.ErrorIs(t, err, ErrCloudUnavailable)
+			require.Equal(t, tt.refreshCalls, identity.refreshCalls)
+			require.Equal(t, 0, identity.revokeCalls)
+			require.Equal(t, 0, tokens.clears)
+			require.Equal(t, tt.wantAccess, tokens.session.Access)
+			require.Equal(t, tt.wantRefresh, tokens.session.Refresh)
+		})
+	}
+}
+
+func TestUnlinkAlreadyEmptyIsSuccess(t *testing.T) {
+	identity := &fakeIdentity{}
+	tokens := &memTokens{}
+	svc := testCloudService(identity, &memInstall{}, tokens, &recordingAdmin{})
+
+	err := svc.UnlinkCloudAccount(context.Background(), &models.User{ID: uuid.New()})
+	require.NoError(t, err)
+	require.Equal(t, 0, identity.refreshCalls)
+	require.Equal(t, 0, identity.revokeCalls)
+	require.Equal(t, 0, tokens.clears)
+}
+
 func TestTelegramLinkUsesCloudAccess(t *testing.T) {
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 	access := unsignedJWT(now.Add(10 * time.Minute).Unix())
@@ -292,18 +533,28 @@ func testCloudService(identity *fakeIdentity, install *memInstall, tokens *memTo
 }
 
 func unsignedJWT(exp int64) string {
+	return unsignedJWTWithSession(exp, "")
+}
+
+func unsignedJWTWithSession(exp int64, sessionID string) string {
 	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none"}`))
-	payload := base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf(`{"exp":%d}`, exp)))
+	claims := fmt.Sprintf(`{"exp":%d}`, exp)
+	if sessionID != "" {
+		claims = fmt.Sprintf(`{"exp":%d,"sid":"%s"}`, exp, sessionID)
+	}
+	payload := base64.RawURLEncoding.EncodeToString([]byte(claims))
 	return header + "." + payload + ".sig"
 }
 
 type memLock struct {
-	mu sync.Mutex
+	mu   sync.Mutex
+	keys []int64
 }
 
-func (m *memLock) WithLock(ctx context.Context, _ int64, fn func(context.Context, lockedDB) error) error {
+func (m *memLock) WithLock(ctx context.Context, key int64, fn func(context.Context, lockedDB) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.keys = append(m.keys, key)
 	return fn(ctx, nil)
 }
 
@@ -361,23 +612,29 @@ func (m *memTokens) Clear(context.Context, lockedDB, uuid.UUID) error {
 }
 
 type fakeIdentity struct {
-	mu             sync.Mutex
-	createCalls    int
-	requestCalls   int
-	refreshCalls   int
-	userCalls      int
-	requestStatus  int
-	exchangeStatus int
-	refreshStatus  int
-	userStatus     int
-	exchange       oauth.TokenPair
-	refresh        oauth.TokenPair
-	user           oauth.User
-	userTokens     []string
-	lastEmail      string
-	lastClient     string
-	lastSecret     string
-	lastCode       string
+	mu              sync.Mutex
+	createCalls     int
+	requestCalls    int
+	refreshCalls    int
+	userCalls       int
+	revokeCalls     int
+	requestStatus   int
+	exchangeStatus  int
+	refreshStatus   int
+	userStatus      int
+	revokeStatus    int
+	revokeFailLimit int
+	exchange        oauth.TokenPair
+	refresh         oauth.TokenPair
+	user            oauth.User
+	userTokens      []string
+	lastEmail       string
+	lastClient      string
+	lastSecret      string
+	lastCode        string
+	lastRefresh     string
+	revokedSession  string
+	revokedToken    string
 }
 
 func (f *fakeIdentity) CreateInstallation(context.Context) (oauth.InstallationClient, error) {
@@ -410,14 +667,27 @@ func (f *fakeIdentity) ExchangeEmailCode(_ context.Context, _, code, _, _ string
 	return f.exchange, nil
 }
 
-func (f *fakeIdentity) Refresh(context.Context, string) (oauth.TokenPair, error) {
+func (f *fakeIdentity) Refresh(_ context.Context, refreshToken string) (oauth.TokenPair, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.refreshCalls++
+	f.lastRefresh = refreshToken
 	if f.refreshStatus != 0 {
 		return oauth.TokenPair{}, &oauth.StatusError{Status: f.refreshStatus}
 	}
 	return f.refresh, nil
+}
+
+func (f *fakeIdentity) RevokeSession(_ context.Context, accessToken, sessionID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.revokeCalls++
+	f.revokedToken = accessToken
+	f.revokedSession = sessionID
+	if f.revokeStatus != 0 && (f.revokeFailLimit == 0 || f.revokeCalls <= f.revokeFailLimit) {
+		return &oauth.StatusError{Status: f.revokeStatus}
+	}
+	return nil
 }
 
 func (f *fakeIdentity) CurrentUser(_ context.Context, accessToken string) (oauth.User, error) {
