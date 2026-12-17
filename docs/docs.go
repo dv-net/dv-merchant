@@ -8286,7 +8286,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Removes addresses of any withdrawal wallets of the user with one TOTP code.\nThe wallets must be of one chain family (all EVM blockchains, or Tron, or Bitcoin, ...): one code confirms the whitelist of one family.",
+                "description": "Removes addresses of any withdrawal wallets of the user with one TOTP code.\nWallets of several chain families (EVM and Tron, ...) need dv-processing 0.10.0-RC04 and dv-signer 0.0.1-RC03 or later: with an older dv-signer such a request fails and nothing is removed.",
                 "consumes": [
                     "application/json"
                 ],

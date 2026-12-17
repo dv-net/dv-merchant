@@ -242,8 +242,8 @@ func (s *Service) BatchDelete(ctx context.Context, withdrawalWalletID uuid.UUID,
 }
 
 // BatchDeleteOfUser soft-deletes addresses of any withdrawal wallets of the user and syncs the
-// processing whitelist of all touched blockchains in one call, so one code is enough. The blockchains
-// must be of one chain family (all EVM, or Tron, ...): processing refuses a mix before checking the code.
+// processing whitelist of all touched blockchains in one call, so one code is enough. Several chain
+// families (EVM and Tron, ...) need dv-processing 0.10.0-RC04 with dv-signer 0.0.1-RC03 or later.
 // Fails if any of the addresses does not belong to the user or is already deleted.
 func (s *Service) BatchDeleteOfUser(ctx context.Context, addressesIDs []uuid.UUID, user *models.User, totp string) error {
 	return repos.BeginTxFunc(ctx, s.storage.PSQLConn(), pgx.TxOptions{}, func(tx pgx.Tx) error {
