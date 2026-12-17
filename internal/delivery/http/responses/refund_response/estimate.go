@@ -20,8 +20,12 @@ type RefundEstimateResponse struct {
 	FeeCovered           bool                `json:"fee_covered"`
 	FeeBalance           decimal.NullDecimal `json:"fee_balance" swaggertype:"string"`
 	FeeShortage          decimal.NullDecimal `json:"fee_shortage" swaggertype:"string"`
-	ActivationRequired   bool                `json:"activation_required"`
-	RequiresReview       bool                `json:"requires_review"`
+	// EstimatedFeeUSD is the network fee in USD at the store rate. Null when the fee is not estimated or a non-zero fee has no rate; zero when the fee is zero
+	EstimatedFeeUSD decimal.NullDecimal `json:"estimated_fee_usd" swaggertype:"string"`
+	// FeeShortageUSD is the native-coin shortage (fee minus the balance) in USD at the same rate. Null when the shortage is not reported or a non-zero shortage has no rate; zero when the shortage is zero
+	FeeShortageUSD     decimal.NullDecimal `json:"fee_shortage_usd" swaggertype:"string"`
+	ActivationRequired bool                `json:"activation_required"`
+	RequiresReview     bool                `json:"requires_review"`
 } //	@name	RefundEstimateResponse
 
 func NewRefundEstimateResponse(e *refund.EstimateDTO) *RefundEstimateResponse {
@@ -37,6 +41,8 @@ func NewRefundEstimateResponse(e *refund.EstimateDTO) *RefundEstimateResponse {
 		FeeCovered:           e.FeeCovered,
 		FeeBalance:           e.FeeBalance,
 		FeeShortage:          e.FeeShortage,
+		EstimatedFeeUSD:      e.EstimatedFeeUSD,
+		FeeShortageUSD:       e.FeeShortageUSD,
 		ActivationRequired:   e.ActivationRequired,
 		RequiresReview:       e.RequiresReview,
 	}
