@@ -381,6 +381,9 @@ func (s *Service) GetTopUpAddresses(ctx context.Context, user *models.User) ([]T
 
 	rows, err := s.identity.TopUpAddresses(ctx, token)
 	if err != nil {
+		if status, ok := errors.AsType[*oauth.StatusError](err); ok && status.Status == http.StatusUnauthorized {
+			return nil, ErrCloudNotLinked
+		}
 		s.logCloud("load top-up addresses", err)
 		return nil, ErrCloudUnavailable
 	}

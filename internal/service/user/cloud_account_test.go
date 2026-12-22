@@ -13,8 +13,8 @@ import (
 	"github.com/dv-net/dv-merchant/internal/service/setting"
 	"github.com/dv-net/dv-merchant/internal/settings"
 	"github.com/dv-net/dv-merchant/internal/storage/repos"
-	admin_requests "github.com/dv-net/dv-merchant/pkg/admin_gateway/requests"
-	admin_responses "github.com/dv-net/dv-merchant/pkg/admin_gateway/responses"
+	adminrequests "github.com/dv-net/dv-merchant/pkg/admin_gateway/requests"
+	adminresponses "github.com/dv-net/dv-merchant/pkg/admin_gateway/responses"
 	"github.com/dv-net/dv-merchant/pkg/logger"
 	"github.com/dv-net/dv-merchant/pkg/oauth"
 	mxlogger "github.com/dv-net/mx/logger"
@@ -311,6 +311,20 @@ func TestTopUpAddressesFailureStaysUnavailable(t *testing.T) {
 	require.Equal(t, []string{access}, identity.addressTokens)
 }
 
+func TestTopUpAddressesUnauthorizedIsNotLinked(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	access := unsignedJWT(now.Add(10 * time.Minute).Unix())
+	identity := &fakeIdentity{addressStatus: http.StatusUnauthorized}
+	tokens := &memTokens{session: oauthSession{Access: access, Refresh: "refresh", ExpiresAt: now.Add(10 * time.Minute)}}
+	svc := testCloudService(identity, &memInstall{}, tokens, &recordingAdmin{})
+	svc.clock = func() time.Time { return now }
+
+	_, err := svc.GetTopUpAddresses(context.Background(), &models.User{ID: uuid.New()})
+	require.ErrorIs(t, err, ErrCloudNotLinked)
+	require.Equal(t, 0, tokens.clears)
+	require.Equal(t, []string{access}, identity.addressTokens)
+}
+
 func TestTopUpAddressesRejectsIncompleteAddress(t *testing.T) {
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 	access := unsignedJWT(now.Add(10 * time.Minute).Unix())
@@ -533,13 +547,13 @@ func (a *recordingAdmin) record(token string) {
 	a.ownerCalls++
 }
 
-func (a *recordingAdmin) GetAuthCode(context.Context, admin_requests.InitAuthRequest) (*admin_responses.InitAuthResponse, error) {
-	return &admin_responses.InitAuthResponse{}, nil
+func (a *recordingAdmin) GetAuthCode(context.Context, adminrequests.InitAuthRequest) (*adminresponses.InitAuthResponse, error) {
+	return &adminresponses.InitAuthResponse{}, nil
 }
 
-func (a *recordingAdmin) InitOwnerTg(_ context.Context, token string) (*admin_responses.InitOwnerTgResponse, error) {
+func (a *recordingAdmin) InitOwnerTg(_ context.Context, token string) (*adminresponses.InitOwnerTgResponse, error) {
 	a.record(token)
-	return &admin_responses.InitOwnerTgResponse{Link: "https://t.me/example"}, nil
+	return &adminresponses.InitOwnerTgResponse{Link: "https://t.me/example"}, nil
 }
 
 func (a *recordingAdmin) ConfirmUnlinkTg(context.Context, string, string) error { return nil }
