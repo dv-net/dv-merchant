@@ -9,11 +9,15 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/dv-net/dv-merchant/pkg/logger"
 )
 
-const sendPath = "/notifications"
+const (
+	sendPath       = "/notifications"
+	requestTimeout = 10 * time.Second
+)
 
 // Request is one notification payload.
 type Request struct {
@@ -48,6 +52,7 @@ func New(baseURL string, log logger.Logger, logStatus bool) *Client {
 	return &Client{
 		baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
 		http: &http.Client{
+			Timeout: requestTimeout,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
 			},

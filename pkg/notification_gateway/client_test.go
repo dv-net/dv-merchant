@@ -3,9 +3,11 @@ package notification_gateway
 import (
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/dv-net/dv-merchant/pkg/logger"
 	mxlogger "github.com/dv-net/mx/logger"
@@ -152,4 +154,22 @@ func logsText(t *testing.T, log logger.Logger) string {
 	raw, err := json.Marshal(log.LastLogs())
 	require.NoError(t, err)
 	return string(raw)
+}
+
+func TestSendTimesOut(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		<-release
+	}))
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { close(release) })
+
+	client := New(server.URL, logger.New("test", mxlogger.Config{Level: "error"}), false)
+	require.Equal(t, requestTimeout, client.http.Timeout)
+	client.http.Timeout = 50 * time.Millisecond
+
+	err := client.Send(t.Context(), "token", Request{})
+	var netErr net.Error
+	require.ErrorAs(t, err, &netErr)
+	require.True(t, netErr.Timeout())
 }

@@ -9,16 +9,18 @@ import (
 	"strings"
 
 	"github.com/dv-net/dv-merchant/internal/models"
+	"github.com/dv-net/dv-merchant/internal/util"
 	"github.com/dv-net/dv-merchant/pkg/notification_gateway"
 )
 
-const emailChannel = "email"
+const (
+	emailChannel  = "email"
+	defaultLocale = "en"
+)
 
 var (
 	errUnknownNotificationType = errors.New("unknown notification type")
 	errParametersNotObject     = errors.New("notification parameters must be an object")
-	errLocaleMissing           = errors.New("notification locale is missing")
-	errLocaleInvalid           = errors.New("notification locale is invalid")
 	errTokenProviderMissing    = errors.New("cloud token provider is not configured")
 	errTokenEmpty              = errors.New("cloud access token is empty")
 	errDestinationEmpty        = errors.New("notification destination is empty")
@@ -99,40 +101,25 @@ func parseParameters(raw []byte) (map[string]any, string, error) {
 	if err := json.Unmarshal(trimmed, &data); err != nil || data == nil {
 		return nil, "", errParametersNotObject
 	}
-
-	locale, err := localeFromParameters(data)
-	if err != nil {
-		return nil, "", err
-	}
-	return data, locale, nil
+	return data, localeFromParameters(data), nil
 }
 
-func localeFromParameters(data map[string]any) (string, error) {
-	var value any
-	found := false
+func localeFromParameters(data map[string]any) string {
 	for key, item := range data {
-		if !strings.EqualFold(key, "language") {
-			continue
+		if strings.EqualFold(key, "language") {
+			text, _ := item.(string)
+			return normalizeLocale(text)
 		}
-		value = item
-		found = true
-		break
 	}
-	if !found || value == nil {
-		return "", errLocaleMissing
-	}
-
-	text, ok := value.(string)
-	if !ok {
-		return "", errLocaleInvalid
-	}
-	return normalizeLocale(text)
+	return defaultLocale
 }
 
-func normalizeLocale(value string) (string, error) {
-	locale := strings.ToLower(strings.TrimSpace(value))
-	if len(locale) != 2 || locale[0] < 'a' || locale[0] > 'z' || locale[1] < 'a' || locale[1] > 'z' {
-		return "", errLocaleInvalid
+// normalizeLocale returns the two-letter base language the gateway expects.
+// Wallet locales may be empty or carry a region ("en-US"); unusable values fall back to English.
+func normalizeLocale(value string) string {
+	base, _ := util.ParseLanguageTag(strings.TrimSpace(value)).Base()
+	if locale := base.String(); len(locale) == 2 {
+		return locale
 	}
-	return locale, nil
+	return defaultLocale
 }

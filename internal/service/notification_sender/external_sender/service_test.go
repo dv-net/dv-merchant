@@ -130,30 +130,6 @@ func TestSendDoesNotCallGateway(t *testing.T) {
 			wantCalls:   1,
 		},
 		{
-			name:      "invalid locale",
-			typ:       models.NotificationTypeUserVerification,
-			params:    []byte(`{"language":"english"}`),
-			provider:  &tokenProvider{token: mailToken},
-			want:      errLocaleInvalid,
-			wantCalls: 0,
-		},
-		{
-			name:      "region locale",
-			typ:       models.NotificationTypeUserVerification,
-			params:    []byte(`{"language":"en-US"}`),
-			provider:  &tokenProvider{token: mailToken},
-			want:      errLocaleInvalid,
-			wantCalls: 0,
-		},
-		{
-			name:      "missing locale",
-			typ:       models.NotificationTypeUserVerification,
-			params:    []byte(`{"code":"1"}`),
-			provider:  &tokenProvider{token: mailToken},
-			want:      errLocaleMissing,
-			wantCalls: 0,
-		},
-		{
 			name:      "parameters not object",
 			typ:       models.NotificationTypeUserVerification,
 			params:    []byte(`["en"]`),
@@ -191,6 +167,37 @@ func TestSendDoesNotCallGateway(t *testing.T) {
 			if tt.provider != nil {
 				require.Equal(t, tt.wantCalls, tt.provider.calls)
 			}
+		})
+	}
+}
+
+func TestSendLocale(t *testing.T) {
+	tests := []struct {
+		name   string
+		params string
+		want   string
+	}{
+		{name: "base language", params: `{"language":"ru"}`, want: "ru"},
+		{name: "region", params: `{"language":"pt-BR"}`, want: "pt"},
+		{name: "script", params: `{"language":"zh-Hans"}`, want: "zh"},
+		{name: "empty", params: `{"language":""}`, want: "en"},
+		{name: "missing", params: `{"code":"1"}`, want: "en"},
+		{name: "null", params: `{"language":null}`, want: "en"},
+		{name: "unknown", params: `{"language":"english"}`, want: "en"},
+		{name: "three letters", params: `{"language":"fil"}`, want: "en"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gateway := &fakeGateway{}
+			err := New(gateway, &tokenProvider{token: mailToken}).Send(t.Context(), models.NotificationSendQueue{
+				ID:          uuid.New(),
+				Destination: mailDestination,
+				Type:        models.NotificationTypeUserCryptoReceipt,
+				Parameters:  []byte(tt.params),
+			})
+			require.NoError(t, err)
+			require.Equal(t, 1, gateway.calls)
+			require.Equal(t, tt.want, gateway.req.Locale)
 		})
 	}
 }
