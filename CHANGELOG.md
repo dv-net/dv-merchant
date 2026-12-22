@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- feat: in `dv_net` mode outbound mail goes to the notification gateway with the linked cloud account access token (`notification_gateway.base_url` / `MERCHANT_NOTIFICATION_GATEWAY_BASE_URL`, default `https://gw.dv.net/notifications`); enabling `dv_net` without a linked cloud account is rejected
+- fix: email payload values were rendered a second time without HTML escaping, a value with a mustache placeholder could insert raw HTML into the email
+- fix: a webhook endpoint could exhaust memory with an endless response: only the first 64 KiB are read. In a longer response `success` must be within them, otherwise the delivery counts as failed
+- chore: bump `andybalholm/brotli` to v1.2.7 (GO-2026-6888)
+
 ## [0.9.36]
 - fix: two simultaneous first requests for the same store client (`store_external_id`) created two wallets: creation is now serialized per client. Where such duplicates already exist, the oldest wallet is always used. A database error while looking up the wallet is returned instead of creating a new one
 - feat: `DELETE /v1/dv-admin/withdrawal-wallet/addresses` (`{"totp", "address_ids"}`) removes addresses of several withdrawal wallets of the user with one TOTP code, and updates the processing whitelist of all their blockchains in one call. Deleting in a loop over `DELETE /v1/dv-admin/withdrawal-wallet/{walletID}/addresses` with one code fails with "this code was already used" from the second wallet on. One chain family (all EVM, or Tron, ...) needs dv-processing 0.10.0-RC03 or later; several families (EVM and Tron, ...) need dv-processing 0.10.0-RC04 and dv-signer 0.0.1-RC03 or later, with an older dv-signer such a request fails and nothing is removed

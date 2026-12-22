@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -36,6 +37,8 @@ const (
 	webhookPollingInterval            = time.Second * 2
 	webhookHTTPTimeout                = 30 * time.Second
 	webhookDeliveryConcurrency        = 16
+	// The response is stored in the send history, the merchant endpoint must not be able to exhaust memory.
+	webhookMaxResponseBytes = 64 << 10
 )
 
 type IWebHook interface {
@@ -148,7 +151,7 @@ func (s *service) SendWebhook(ctx context.Context, url string, payload []byte, s
 	}()
 
 	result.ResponseStatusCode = resp.StatusCode
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, webhookMaxResponseBytes))
 	if err != nil {
 		s.log.Errorw("read web hook response body failed", "error", err)
 	}
@@ -164,7 +167,8 @@ func (s *service) SendWebhook(ctx context.Context, url string, payload []byte, s
 	}
 
 	result.Status = whStatus
-	result.Response = string(body)
+	// The limit may cut a multi-byte character, Postgres rejects invalid UTF-8.
+	result.Response = strings.ToValidUTF8(string(body), "")
 	result.Request = string(payload)
 
 	return result, nil
