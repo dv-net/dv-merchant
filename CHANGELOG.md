@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Unreleased
 
 - feat: in `dv_net` mode outbound mail goes to the notification gateway with the linked cloud account access token (`notification_gateway.base_url` / `MERCHANT_NOTIFICATION_GATEWAY_BASE_URL`, default `https://gw.dv.net/notifications`); enabling `dv_net` without a linked cloud account is rejected
+- fix: email payload values were rendered a second time without HTML escaping, a value with a mustache placeholder could insert raw HTML into the email
 
 ## [0.9.36]
 - fix: two simultaneous first requests for the same store client (`store_external_id`) created two wallets: creation is now serialized per client. Where such duplicates already exist, the oldest wallet is always used. A database error while looking up the wallet is returned instead of creating a new one
