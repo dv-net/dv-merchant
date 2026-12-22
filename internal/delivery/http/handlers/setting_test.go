@@ -53,7 +53,7 @@ func TestCreateOrUpdateRootSettingCloudNotLinked(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			app := rootSettingTestApp(&cloudUserStub{settingErr: tt.err})
+			app := rootSettingTestApp(&settingUserStub{settingErr: tt.err})
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/root-setting", strings.NewReader(`{"name":"notification_sender","value":"dv_net"}`))
 			req.Header.Set("Content-Type", "application/json")
 			resp, err := app.Test(req)
@@ -69,7 +69,7 @@ func TestCreateOrUpdateRootSettingCloudNotLinked(t *testing.T) {
 	}
 }
 
-func rootSettingTestApp(stub *cloudUserStub) *fiber.App {
+func rootSettingTestApp(stub *settingUserStub) *fiber.App {
 	app := fiber.New(fiber.Config{ErrorHandler: func(c fiber.Ctx, err error) error {
 		var apiErr *apierror.Errors
 		if errors.As(err, &apiErr) && apiErr.HttpCode != 0 {
@@ -86,6 +86,16 @@ func rootSettingTestApp(stub *cloudUserStub) *fiber.App {
 		return handler.createOrUpdateRootSetting(c)
 	})
 	return app
+}
+
+// settingUserStub implements only SettingUpdate; any other call panics on the nil interface.
+type settingUserStub struct {
+	user.IUser
+	settingErr error
+}
+
+func (s *settingUserStub) SettingUpdate(context.Context, *models.User, user.SettingUpdateDTO) error {
+	return s.settingErr
 }
 
 type profileStub struct{}

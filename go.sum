@@ -165,12 +165,12 @@ github.com/docker/go-units v0.5.0 h1:69rxXcBk27SvSaaxTtLh/8llcHD8vYHT7WSdRZ/jvr4
 github.com/docker/go-units v0.5.0/go.mod h1:fgPhTUdO+D/Jk86RDLlptpiXQzgHJF7gydDDbaIK4Dk=
 github.com/dromara/carbon/v2 v2.5.4 h1:BkftNHVCkEwzv6ZuFiB/R1rLHaw6ufbCVkyLDCf3GeY=
 github.com/dromara/carbon/v2 v2.5.4/go.mod h1:zyPlND2o27sKKkRmdgLbk/qYxkmmH6Z4eE8OoM0w3DM=
-github.com/dv-net/dv-processing v0.10.0-RC03 h1:4zG34bYppKlW2nUvE5hdgm9iPYDdYm+TXerPJnMtRGM=
-github.com/dv-net/dv-processing v0.10.0-RC03/go.mod h1:AVKCOoa2sL+qlN7vbH7JcPUXcEIHW57JuDkbs2HMfrU=
+github.com/dv-net/dv-processing v0.10.0 h1:fqHHDkKvANwzgK0gEyBILcoVDykO8O1GTFoi5DIfu1Q=
+github.com/dv-net/dv-processing v0.10.0/go.mod h1:v9JnKSBwXCIJAhN05tXvk1tTO1YC59rlmA7qZKRmXK4=
 github.com/dv-net/dv-proto v0.5.6 h1:IdzJXtPDfdrtBcFY/c2d6o9dzQZSdL+kCdNut0t0t60=
 github.com/dv-net/dv-proto v0.5.6/go.mod h1:ailyqFT8xw7byWr1++NoVjOpgqIm+n7Y49rwLRstbT8=
-github.com/dv-net/dv-signer v0.0.1-RC02 h1:RTlSDEAylxUdGKtZHooSfzhG24CKg/RpunJockcKmhQ=
-github.com/dv-net/dv-signer v0.0.1-RC02/go.mod h1:xDMpr1gEFyw8RnC/Y2VESlWvHqRYk5U5qHk85fWpnPE=
+github.com/dv-net/dv-signer v0.0.1 h1:mj/vL1xcrN01zvQJsmbUOA5dpI9MH+zPj1DKlcvbcgc=
+github.com/dv-net/dv-signer v0.0.1/go.mod h1:xDMpr1gEFyw8RnC/Y2VESlWvHqRYk5U5qHk85fWpnPE=
 github.com/dv-net/email-template v0.1.8 h1:X3Y44dLSUmab79c5aaM0E0eP3O8roOgAuzpkfKogX8E=
 github.com/dv-net/email-template v0.1.8/go.mod h1:Qbt8pjxHwdOb1XUWDhLjtEPIODWDOYdt6Y10SOAdTBw=
 github.com/dv-net/go-bip39 v1.1.1 h1:KRJwVNjgJPipMfwVN0qbAJG17fMu4BvjDD/tnP35ers=

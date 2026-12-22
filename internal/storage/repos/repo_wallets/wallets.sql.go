@@ -20,6 +20,7 @@ FROM wallets
 WHERE deleted_at IS NULL
   AND store_id = $1
   AND store_external_id = $2
+ORDER BY created_at, id
 LIMIT 1
 `
 
@@ -164,6 +165,22 @@ func (q *Queries) GetWalletWithStore(ctx context.Context, arg GetWalletWithStore
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockByStore = `-- name: LockByStore :exec
+SELECT pg_advisory_xact_lock(hashtextextended(
+    'wallets/' || $1::uuid::text || '/' || $2::text, 0))
+`
+
+type LockByStoreParams struct {
+	StoreID         uuid.UUID `db:"store_id" json:"store_id"`
+	StoreExternalID string    `db:"store_external_id" json:"store_external_id"`
+}
+
+// Serializes wallet creation for one store client until the transaction ends.
+func (q *Queries) LockByStore(ctx context.Context, arg LockByStoreParams) error {
+	_, err := q.db.Exec(ctx, lockByStore, arg.StoreID, arg.StoreExternalID)
+	return err
 }
 
 const restoreByStore = `-- name: RestoreByStore :many

@@ -27,9 +27,7 @@ var ErrStoreNotVerified = errors.New("store is not verified")
 // StoreWalletWithAddress creates/returns wallet with addresses
 func (s *Service) StoreWalletWithAddress(ctx context.Context, dto CreateStoreWalletWithAddressDTO, amountUSD string) (*WithAddressDto, error) {
 	var storeOwner *models.User
-	var walletEmail *string
 	walletWithAddress := &WithAddressDto{}
-	wallet := &models.Wallet{}
 
 	str, err := s.storage.Stores().GetByID(ctx, dto.StoreID)
 	if err != nil {
@@ -47,28 +45,7 @@ func (s *Service) StoreWalletWithAddress(ctx context.Context, dto CreateStoreWal
 		}
 	}
 
-	err = repos.BeginTxFunc(ctx, s.storage.PSQLConn(), pgx.TxOptions{}, func(tx pgx.Tx) error {
-		w, err := s.storage.Wallets(repos.WithTx(tx)).GetByStore(ctx, repo_wallets.GetByStoreParams{
-			StoreID:         dto.StoreID,
-			StoreExternalID: dto.StoreExternalID,
-		})
-		if err != nil {
-			w, err = s.storage.Wallets(repos.WithTx(tx)).Create(ctx, dto.ToCreateParams())
-			if err != nil {
-				return err
-			}
-		}
-
-		if w.Email.Valid {
-			walletEmail = &w.Email.String
-		}
-		if err = s.updateWalletMeta(ctx, w, dto.ToCreateParams(), &walletEmail, repos.WithTx(tx)); err != nil {
-			return err
-		}
-
-		wallet = w
-		return nil
-	})
+	wallet, err := s.getOrCreateWallet(ctx, dto)
 	if err != nil {
 		return nil, err
 	}
@@ -117,6 +94,70 @@ func (s *Service) StoreWalletWithAddress(ctx context.Context, dto CreateStoreWal
 	}
 
 	return walletWithAddress, nil
+}
+
+// getOrCreateWallet returns the wallet of the store client, creating it on the first request.
+func (s *Service) getOrCreateWallet(ctx context.Context, dto CreateStoreWalletWithAddressDTO) (*models.Wallet, error) {
+	var wallet *models.Wallet
+	err := repos.BeginTxFunc(ctx, s.storage.PSQLConn(), pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		w, err := s.findOrInsertWallet(ctx, dto, repos.WithTx(tx))
+		if err != nil {
+			return err
+		}
+
+		var walletEmail *string
+		if w.Email.Valid {
+			walletEmail = &w.Email.String
+		}
+		if err = s.updateWalletMeta(ctx, w, dto.ToCreateParams(), &walletEmail, repos.WithTx(tx)); err != nil {
+			return err
+		}
+
+		wallet = w
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return wallet, nil
+}
+
+// findOrInsertWallet must run in a READ COMMITTED transaction: the second lookup has to
+// see a wallet committed by a concurrent request while this one was waiting for the lock.
+func (s *Service) findOrInsertWallet(ctx context.Context, dto CreateStoreWalletWithAddressDTO, tx repos.Option) (*models.Wallet, error) {
+	wallets := s.storage.Wallets(tx)
+	params := repo_wallets.GetByStoreParams{
+		StoreID:         dto.StoreID,
+		StoreExternalID: dto.StoreExternalID,
+	}
+
+	w, err := wallets.GetByStore(ctx, params)
+	if err == nil {
+		return w, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("get wallet by store: %w", err)
+	}
+
+	if err = wallets.LockByStore(ctx, repo_wallets.LockByStoreParams(params)); err != nil {
+		return nil, fmt.Errorf("lock wallet creation: %w", err)
+	}
+
+	w, err = wallets.GetByStore(ctx, params)
+	if err == nil {
+		return w, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("get wallet by store: %w", err)
+	}
+
+	w, err = wallets.Create(ctx, dto.ToCreateParams())
+	if err != nil {
+		return nil, fmt.Errorf("create wallet: %w", err)
+	}
+
+	return w, nil
 }
 
 func (s *Service) updateWalletMeta(ctx context.Context, wallet *models.Wallet, params repo_wallets.CreateParams, emailPtr **string, tx ...repos.Option) error {
