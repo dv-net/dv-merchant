@@ -16,5 +16,5 @@ type UpdateList struct {
 } //	@name	UpdateList
 
 type TestNotificationRequest struct {
-	Recipient string `json:"recipient" validate:"required"`
+	Recipient string `json:"recipient" format:"email" validate:"required,email"`
 } //	@name	TestNotificationRequest

@@ -486,6 +486,19 @@ definitions:
       updated_at:
         type: string
     type: object
+  CheckWord:
+    properties:
+      position:
+        maximum: 24
+        minimum: 1
+        type: integer
+      word:
+        maxLength: 16
+        type: string
+    required:
+    - position
+    - word
+    type: object
   ClarificationStoreRequest:
     properties:
       reason:
@@ -1966,6 +1979,15 @@ definitions:
       message:
         type: string
     type: object
+  JSONResponse-OwnerMnemonicResponse:
+    properties:
+      code:
+        type: integer
+      data:
+        $ref: '#/definitions/OwnerMnemonicResponse'
+      message:
+        type: string
+    type: object
   JSONResponse-OwnerProcessingResponse:
     properties:
       code:
@@ -2706,15 +2728,6 @@ definitions:
       message:
         type: string
     type: object
-  JSONResponse-github_com_dv-net_dv-merchant_internal_delivery_http_responses_mnemonic_response_MnemonicResponse:
-    properties:
-      code:
-        type: integer
-      data:
-        $ref: '#/definitions/github_com_dv-net_dv-merchant_internal_delivery_http_responses_mnemonic_response.MnemonicResponse'
-      message:
-        type: string
-    type: object
   JSONResponse-github_com_dv-net_dv-merchant_internal_storage_repos_repo_transactions_StatisticsRow:
     properties:
       code:
@@ -2786,6 +2799,16 @@ definitions:
         type: string
     required:
     - address
+    type: object
+  MnemonicRequest:
+    properties:
+      check_words:
+        items:
+          $ref: '#/definitions/CheckWord'
+        maxItems: 24
+        type: array
+      mnemonic:
+        type: string
     type: object
   MonitorTypeData:
     properties:
@@ -2930,6 +2953,24 @@ definitions:
         type: string
       telegram:
         type: string
+    type: object
+  OwnerMnemonicResponse:
+    properties:
+      check_positions:
+        items:
+          type: integer
+        type: array
+      expires_at:
+        type: string
+      identity_fingerprint:
+        description: |-
+          IdentityFingerprint of the dv-signer the mnemonic is sealed for: the operator
+          compares it with the one printed by `dv-signer admin init`.
+        type: string
+      words:
+        items:
+          type: string
+        type: array
     type: object
   OwnerProcessingResponse:
     properties:
@@ -3946,6 +3987,7 @@ definitions:
   TestNotificationRequest:
     properties:
       recipient:
+        format: email
         type: string
     required:
     - recipient
@@ -4841,13 +4883,6 @@ definitions:
     - rate_scale
     - rate_source
     type: object
-  github_com_dv-net_dv-merchant_internal_delivery_http_request_processing_request.MnemonicRequest:
-    properties:
-      mnemonic:
-        type: string
-    required:
-    - mnemonic
-    type: object
   github_com_dv-net_dv-merchant_internal_delivery_http_request_processing_request.UpdateProcessingCallbackDomain:
     properties:
       domain:
@@ -4988,11 +5023,6 @@ definitions:
           type: object
         type: array
       process_id:
-        type: string
-    type: object
-  github_com_dv-net_dv-merchant_internal_delivery_http_responses_mnemonic_response.MnemonicResponse:
-    properties:
-      mnemonic:
         type: string
     type: object
   github_com_dv-net_dv-merchant_internal_dto.LogDTO:
@@ -6945,6 +6975,14 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/APIErrors'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/APIErrors'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/APIErrors'
       security:
       - BearerAuth: []
       summary: Test local SMTP server email sending
@@ -7138,18 +7176,51 @@ paths:
       summary: Get available processing
       tags:
       - Processing
+  /v1/dv-admin/processing/owner-mnemonic:
+    post:
+      description: |-
+        Generates the mnemonic of the user's processing owner (root or user role) and seals it for dv-signer.
+        The words are returned once: the user writes them down and confirms with register-owner
+        (check_words at check_positions). A new call replaces the previous mnemonic.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/JSONResponse-OwnerMnemonicResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/APIErrors'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/APIErrors'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/APIErrors'
+      security:
+      - BearerAuth: []
+      summary: Generate the mnemonic of the user's processing owner
+      tags:
+      - Processing
   /v1/dv-admin/processing/register-owner:
     post:
       consumes:
       - application/json
-      description: Registers a root user in the processing system using provided mnemonic
+      description: |-
+        Registers the user (root or user role) in processing: either check_words, the words at the check positions
+        of the mnemonic from owner-mnemonic, or mnemonic, a mnemonic the user brought. The mnemonic is
+        sealed for dv-signer here; processing gets only the sealed blob.
       parameters:
-      - description: Mnemonic to register root user
+      - description: Words to check or a mnemonic
         in: body
         name: request
         required: true
         schema:
-          $ref: '#/definitions/github_com_dv-net_dv-merchant_internal_delivery_http_request_processing_request.MnemonicRequest'
+          $ref: '#/definitions/MnemonicRequest'
       produces:
       - application/json
       responses:
@@ -7175,7 +7246,7 @@ paths:
             $ref: '#/definitions/APIErrors'
       security:
       - BearerAuth: []
-      summary: Register root user in processing
+      summary: Register the user in processing
       tags:
       - Processing
   /v1/dv-admin/processing/wallets:
@@ -10661,6 +10732,48 @@ paths:
       summary: Update withdrawal wallet addresses
       tags:
       - WithdrawalWallet
+  /v1/dv-admin/withdrawal-wallet/addresses:
+    delete:
+      consumes:
+      - application/json
+      description: |-
+        Removes addresses of any withdrawal wallets of the user with one TOTP code.
+        Wallets of several chain families (EVM and Tron, ...) need dv-processing 0.10.0-RC04 and dv-signer 0.0.1-RC03 or later: with an older dv-signer such a request fails and nothing is removed.
+      parameters:
+      - description: Addresses to delete
+        in: body
+        name: register
+        required: true
+        schema:
+          $ref: '#/definitions/BatchDeleteWithdrawalAddressRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/JSONResponse-string'
+        "400":
+          description: Bad request
+          schema:
+            $ref: '#/definitions/APIErrors'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/APIErrors'
+        "404":
+          description: Address not found
+          schema:
+            $ref: '#/definitions/APIErrors'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/APIErrors'
+      security:
+      - BearerAuth: []
+      summary: Batch delete addresses of several withdrawal wallets
+      tags:
+      - WithdrawalWallet
   /v1/dv-admin/withdrawal/{currencyID}/rules:
     get:
       consumes:
@@ -12513,28 +12626,6 @@ paths:
       summary: Get Currency rate
       tags:
       - Currency
-  /v1/public/mnemonic/generate:
-    get:
-      consumes:
-      - application/json
-      description: Generate random mnemonic
-      parameters:
-      - description: Length of mnemonic, 12 or 24 words
-        in: query
-        name: length
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/JSONResponse-github_com_dv-net_dv-merchant_internal_delivery_http_responses_mnemonic_response_MnemonicResponse'
-      summary: Generate random mnemonic
-      tags:
-      - Mnemonic
-      - Public
   /v1/public/refund/blocked-transactions/{id}/claim:
     post:
       consumes:

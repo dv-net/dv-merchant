@@ -594,7 +594,9 @@ func (mapSettings) SetStoreModelSetting(context.Context, setting.UpdateDTO, ...r
 func (mapSettings) GetAvailableStoreModelSettings(context.Context, setting.IModelSetting) ([]setting.Dto, error) {
 	return nil, nil
 }
+
 func (mapSettings) RemoveStoreModelSetting(context.Context, *models.Store, string) error { return nil }
-func (mapSettings) Is2faRequired(string) bool                                            { return false }
+
+func (mapSettings) Is2faRequired(string) bool { return false }
 
 var _ setting.ISettingService = mapSettings{}

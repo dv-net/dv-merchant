@@ -293,6 +293,48 @@ func (q *Queries) SoftBatchDelete(ctx context.Context, arg SoftBatchDeleteParams
 	return result.RowsAffected(), nil
 }
 
+const softBatchDeleteOfUser = `-- name: SoftBatchDeleteOfUser :many
+update withdrawal_wallet_addresses wa
+set deleted_at = now(),
+    updated_at = now()
+from withdrawal_wallets w
+where w.id = wa.withdrawal_wallet_id
+  and w.user_id = $1::uuid
+  and wa.id = ANY ($2::uuid[])
+  and wa.deleted_at is null
+returning wa.withdrawal_wallet_id, w.blockchain
+`
+
+type SoftBatchDeleteOfUserParams struct {
+	UserID uuid.UUID   `db:"user_id" json:"user_id"`
+	Ids    []uuid.UUID `db:"ids" json:"ids"`
+}
+
+type SoftBatchDeleteOfUserRow struct {
+	WithdrawalWalletID uuid.UUID         `db:"withdrawal_wallet_id" json:"withdrawal_wallet_id"`
+	Blockchain         models.Blockchain `db:"blockchain" json:"blockchain"`
+}
+
+func (q *Queries) SoftBatchDeleteOfUser(ctx context.Context, arg SoftBatchDeleteOfUserParams) ([]*SoftBatchDeleteOfUserRow, error) {
+	rows, err := q.db.Query(ctx, softBatchDeleteOfUser, arg.UserID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []*SoftBatchDeleteOfUserRow{}
+	for rows.Next() {
+		var i SoftBatchDeleteOfUserRow
+		if err := rows.Scan(&i.WithdrawalWalletID, &i.Blockchain); err != nil {
+			return nil, err
+		}
+		items = append(items, &i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const softDelete = `-- name: SoftDelete :exec
 update withdrawal_wallet_addresses
 set deleted_at = now(),

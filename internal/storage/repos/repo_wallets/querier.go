@@ -17,6 +17,8 @@ type Querier interface {
 	GetByStore(ctx context.Context, arg GetByStoreParams) (*models.Wallet, error)
 	GetFullDataByID(ctx context.Context, id uuid.UUID) (*GetFullDataByIDRow, error)
 	GetWalletWithStore(ctx context.Context, arg GetWalletWithStoreParams) ([]*GetWalletWithStoreRow, error)
+	// Serializes wallet creation for one store client until the transaction ends.
+	LockByStore(ctx context.Context, arg LockByStoreParams) error
 	RestoreByStore(ctx context.Context, storeID uuid.UUID) ([]uuid.UUID, error)
 	SearchByParam(ctx context.Context, arg SearchByParamParams) ([]*SearchByParamRow, error)
 	SoftDeleteByStore(ctx context.Context, storeID uuid.UUID) ([]uuid.UUID, error)
