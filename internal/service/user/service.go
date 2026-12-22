@@ -45,6 +45,7 @@ type IUser interface { //nolint:interfacebloat
 	UpdateRate(ctx context.Context, user *models.User, source models.RateSource, scale decimal.Decimal) error
 	InitOwnerRegistration(ctx context.Context, user *models.User) (link string, err error)
 	GetOwnerData(ctx context.Context, user *models.User) (OwnerData, error)
+	GetTopUpAddresses(ctx context.Context, user *models.User) ([]TopUpAddress, error)
 	RequestCloudEmailCode(ctx context.Context, user *models.User, email string) error
 	ConfirmCloudEmailCode(ctx context.Context, user *models.User, email, code string) error
 	GenerateTgLink(ctx context.Context, user *models.User) (string, error)
@@ -367,6 +368,46 @@ func (s *Service) GetOwnerData(ctx context.Context, user *models.User) (OwnerDat
 		IdentityUUID: account.UUID.String(),
 		Telegram:     account.Telegram,
 	}, nil
+}
+
+func (s *Service) GetTopUpAddresses(ctx context.Context, user *models.User) ([]TopUpAddress, error) {
+	if user == nil {
+		return nil, ErrCloudNotLinked
+	}
+	token, err := s.cloudAccess(ctx, user.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := s.identity.TopUpAddresses(ctx, token)
+	if err != nil {
+		if status, ok := errors.AsType[*oauth.StatusError](err); ok && status.Status == http.StatusUnauthorized {
+			return nil, ErrCloudNotLinked
+		}
+		s.logCloud("load top-up addresses", err)
+		return nil, ErrCloudUnavailable
+	}
+	addresses, err := topUpAddressesFromIdentity(rows)
+	if err != nil {
+		s.logCloud("load top-up addresses", err)
+		return nil, ErrCloudUnavailable
+	}
+	return addresses, nil
+}
+
+func topUpAddressesFromIdentity(rows []oauth.TopUpAddress) ([]TopUpAddress, error) {
+	addresses := make([]TopUpAddress, 0, len(rows))
+	for _, row := range rows {
+		if row.CurrencyID == "" || row.Blockchain == "" || row.Address == "" {
+			return nil, errors.New("identity returned an incomplete top-up address")
+		}
+		addresses = append(addresses, TopUpAddress{
+			CurrencyID: row.CurrencyID,
+			Blockchain: row.Blockchain,
+			Address:    row.Address,
+		})
+	}
+	return addresses, nil
 }
 
 func (s *Service) sendUserEmailConfirmation(ctx context.Context, usr models.User, code int) {
