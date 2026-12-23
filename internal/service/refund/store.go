@@ -20,7 +20,7 @@ func (s *Service) EstimateRefundByStore(ctx context.Context, dto StoreRefundDTO)
 		return nil, err
 	}
 
-	return s.buildEstimate(checked)
+	return s.buildEstimate(ctx, checked)
 }
 
 func (s *Service) SendRefundCodeByStore(ctx context.Context, dto StoreRefundDTO) error {

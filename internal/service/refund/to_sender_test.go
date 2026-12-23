@@ -12,7 +12,9 @@ import (
 	"github.com/dv-net/dv-merchant/internal/storage"
 	"github.com/dv-net/dv-merchant/internal/storage/repos"
 	"github.com/dv-net/dv-merchant/internal/storage/repos/repo_blocked_transactions"
+	"github.com/dv-net/dv-merchant/internal/storage/repos/repo_currencies"
 	"github.com/dv-net/dv-merchant/internal/storage/repos/repo_refund_requests"
+	"github.com/dv-net/dv-merchant/internal/storage/repos/repo_stores"
 	"github.com/dv-net/dv-merchant/internal/storage/repos/repo_transactions"
 	"github.com/dv-net/dv-merchant/pkg/logger"
 	mxlogger "github.com/dv-net/mx/logger"
@@ -36,6 +38,8 @@ type fakeStorage struct {
 	blocked      *fakeBlockedTransactions
 	transactions *fakeTransactions
 	refunds      *fakeRefundRequests
+	stores       *fakeStores
+	currencies   *fakeCurrencies
 }
 
 func (f *fakeStorage) BlockedTransactions(...repos.Option) repo_blocked_transactions.Querier {
@@ -48,6 +52,50 @@ func (f *fakeStorage) Transactions(...repos.Option) repo_transactions.ICustomQue
 
 func (f *fakeStorage) RefundRequests(...repos.Option) repo_refund_requests.ICustomQuerier {
 	return f.refunds
+}
+
+func (f *fakeStorage) Stores(...repos.Option) repo_stores.ICustomQuerier {
+	return f.stores
+}
+
+func (f *fakeStorage) Currencies(...repos.Option) repo_currencies.Querier {
+	return f.currencies
+}
+
+type fakeStores struct {
+	repo_stores.ICustomQuerier
+	store *models.Store
+	err   error
+}
+
+func (f *fakeStores) GetByID(context.Context, uuid.UUID) (*models.Store, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.store, nil
+}
+
+type fakeCurrencies struct {
+	repo_currencies.Querier
+	currency *models.Currency
+	byID     map[string]*models.Currency
+	gotID    string
+	err      error
+}
+
+func (f *fakeCurrencies) GetByID(_ context.Context, id string) (*models.Currency, error) {
+	f.gotID = id
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.byID != nil {
+		currency, ok := f.byID[id]
+		if !ok {
+			return nil, pgx.ErrNoRows
+		}
+		return currency, nil
+	}
+	return f.currency, nil
 }
 
 type fakeBlockedTransactions struct {
@@ -112,10 +160,17 @@ type fakeExecutor struct {
 	refundExecutor
 	toSender     bool
 	checkedDests []string
+	// result, when set, is returned with ToSender taken from the fixture
+	result *processing.CheckRefundResult
 }
 
 func (f *fakeExecutor) CheckRefund(_ context.Context, ref *models.RefundRequest) (*processing.CheckRefundResult, error) {
 	f.checkedDests = append(f.checkedDests, ref.DestinationAddress)
+	if f.result != nil {
+		res := *f.result
+		res.ToSender = f.toSender
+		return &res, nil
+	}
 	return &processing.CheckRefundResult{ToSender: f.toSender}, nil
 }
 
@@ -137,6 +192,7 @@ func (f *fakeSettings) GetModelSetting(_ context.Context, name string, model set
 
 type toSenderFixture struct {
 	svc      *Service
+	storage  *fakeStorage
 	btx      *models.BlockedTransaction
 	tx       *models.Transaction
 	refunds  *fakeRefundRequests
@@ -167,12 +223,12 @@ func newToSenderFixture(mode *string, processingToSender bool) *toSenderFixture 
 		executor: &fakeExecutor{toSender: processingToSender},
 		settings: &fakeSettings{value: mode},
 	}
-	st := &fakeStorage{
+	f.storage = &fakeStorage{
 		blocked:      &fakeBlockedTransactions{btx: btx},
 		transactions: &fakeTransactions{tx: tx},
 		refunds:      f.refunds,
 	}
-	f.svc = NewService(logger.New("test", mxlogger.Config{Level: "fatal"}), st, f.executor, nil, f.settings, nil)
+	f.svc = NewService(logger.New("test", mxlogger.Config{Level: "fatal"}), f.storage, f.executor, nil, f.settings, nil, nil)
 
 	return f
 }

@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- feat: refund estimate (`POST /v1/public/wallet/{id}/blocked-transactions/{blocked_transaction_id}/refund-to-sender/estimate`, `POST /v1/public/refund/blocked-transactions/{id}/estimate`, `POST /v1/external/blocked-transactions/{id}/refund/estimate`) adds `estimated_fee_usd` and `fee_shortage_usd`: the network fee and the native-coin shortage (fee minus the fee balance) converted to USD with the store rate source and rate scale. A field is null when that amount is absent or a non-zero amount has no rate, and `0` when the amount is zero. The refunded amount is unchanged
 - feat: unlink a cloud account with `POST /v1/dv-admin/console/cloud-account/unlink`. The call revokes this installation's identity session and drops the local tokens. Other identity sessions stay active
 - feat: in `dv_net` mode outbound mail goes to the notification gateway with the linked cloud account access token (`notification_gateway.base_url` / `MERCHANT_NOTIFICATION_GATEWAY_BASE_URL`, default `https://gw.dv.net/notifications`); enabling `dv_net` without a linked cloud account is rejected
 - fix: email payload values were rendered a second time without HTML escaping, a value with a mustache placeholder could insert raw HTML into the email
