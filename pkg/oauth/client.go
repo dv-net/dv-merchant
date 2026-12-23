@@ -62,6 +62,12 @@ type User struct {
 	Telegram *string         `json:"telegram"`
 }
 
+type TopUpAddress struct {
+	CurrencyID string `json:"currency_id"`
+	Blockchain string `json:"blockchain"`
+	Address    string `json:"address"`
+}
+
 func (c *Client) CreateInstallation(ctx context.Context) (InstallationClient, error) {
 	var out struct {
 		UUID         string `json:"uuid"`
@@ -123,6 +129,17 @@ func (c *Client) RevokeSession(ctx context.Context, accessToken, sessionID strin
 		return fmt.Errorf("identity session id is invalid")
 	}
 	return c.do(ctx, http.MethodDelete, "/user/oauth-sessions/"+id.String(), accessToken, nil, nil)
+}
+
+func (c *Client) TopUpAddresses(ctx context.Context, accessToken string) ([]TopUpAddress, error) {
+	var out []TopUpAddress
+	if err := c.do(ctx, http.MethodGet, "/user/top-up-addresses", accessToken, nil, &out); err != nil {
+		return nil, err
+	}
+	if out == nil {
+		out = []TopUpAddress{}
+	}
+	return out, nil
 }
 
 func (c *Client) Refresh(ctx context.Context, refreshToken string) (TokenPair, error) {

@@ -11,11 +11,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dv-net/dv-merchant/internal/config"
 	"github.com/dv-net/dv-merchant/internal/models"
+	"github.com/dv-net/dv-merchant/internal/service/permission"
 	"github.com/dv-net/dv-merchant/internal/service/setting"
+	"github.com/dv-net/dv-merchant/internal/storage"
 	"github.com/dv-net/dv-merchant/internal/storage/repos"
 	"github.com/dv-net/dv-merchant/internal/storage/repos/repo_settings"
 	"github.com/dv-net/dv-merchant/internal/storage/repos/repo_users"
+	"github.com/dv-net/dv-merchant/pkg/logger"
 	"github.com/dv-net/dv-merchant/pkg/oauth"
 	"github.com/dv-net/dv-merchant/pkg/pgtypeutils"
 	"github.com/goccy/go-json"
@@ -41,6 +45,7 @@ type identityAPI interface {
 	Refresh(ctx context.Context, refreshToken string) (oauth.TokenPair, error)
 	CurrentUser(ctx context.Context, accessToken string) (oauth.User, error)
 	RevokeSession(ctx context.Context, accessToken, sessionID string) error
+	TopUpAddresses(ctx context.Context, accessToken string) ([]oauth.TopUpAddress, error)
 }
 
 // lockedDB is the one pool connection that holds the session advisory lock.
@@ -83,19 +88,52 @@ type oauthTokenStore interface {
 
 var _ identityAPI = (*oauth.Client)(nil)
 
-func (s *Service) initCloud() {
+// CloudAccount loads cloud access tokens for the installation.
+type CloudAccount struct {
+	cfg               *config.Config
+	storage           storage.IStorage
+	logger            logger.Logger
+	permissionService permission.IPermission
+	settingsService   setting.ISettingService
+	identity          identityAPI
+	locks             advisoryLocker
+	install           installationStore
+	tokens            oauthTokenStore
+	clock             func() time.Time
+}
+
+// NewCloudAccount prepares cloud account token loading for the installation.
+func NewCloudAccount(
+	cfg *config.Config,
+	storage storage.IStorage,
+	permissionService permission.IPermission,
+	settingsService setting.ISettingService,
+	log logger.Logger,
+) *CloudAccount {
+	account := &CloudAccount{
+		cfg:               cfg,
+		storage:           storage,
+		permissionService: permissionService,
+		settingsService:   settingsService,
+		logger:            log,
+	}
+	account.init()
+	return account
+}
+
+func (a *CloudAccount) init() {
 	var baseURL string
 	var timeout time.Duration
-	if s.cfg != nil {
-		baseURL = s.cfg.Oauth.BaseURL
-		timeout = s.cfg.HTTP.ReadTimeout
+	if a.cfg != nil {
+		baseURL = a.cfg.Oauth.BaseURL
+		timeout = a.cfg.HTTP.ReadTimeout
 	}
-	s.identity = oauth.New(baseURL, timeout)
-	if s.storage != nil {
-		s.locks = pgAdvisoryLocker{pool: s.storage.PSQLConn()}
+	a.identity = oauth.New(baseURL, timeout)
+	if a.storage != nil {
+		a.locks = pgAdvisoryLocker{pool: a.storage.PSQLConn()}
 	}
-	s.install = serviceInstallation{svc: s}
-	s.tokens = serviceTokens{svc: s}
+	a.install = serviceInstallation{account: a}
+	a.tokens = serviceTokens{account: a}
 }
 
 func (s *Service) RequestCloudEmailCode(ctx context.Context, _ *models.User, email string) error {
@@ -237,26 +275,26 @@ func (s *Service) revokeAndClear(ctx context.Context, conn lockedDB, userID uuid
 }
 
 // rotateSession stores the identity refresh result. ErrCloudNotLinked means the refresh token was rejected.
-func (s *Service) rotateSession(ctx context.Context, conn lockedDB, userID uuid.UUID, refreshToken string) (oauthSession, error) {
-	pair, err := s.identity.Refresh(ctx, refreshToken)
+func (a *CloudAccount) rotateSession(ctx context.Context, conn lockedDB, userID uuid.UUID, refreshToken string) (oauthSession, error) {
+	pair, err := a.identity.Refresh(ctx, refreshToken)
 	if err != nil {
 		if identityUnauthorized(err) {
 			return oauthSession{}, ErrCloudNotLinked
 		}
-		s.logCloud("refresh cloud session", err)
+		a.logCloud("refresh cloud session", err)
 		return oauthSession{}, ErrCloudUnavailable
 	}
-	updated := s.sessionFromPair(pair)
-	if err = s.tokens.Save(ctx, conn, userID, updated); err != nil {
-		s.logCloud("store cloud session", err)
+	updated := a.sessionFromPair(pair)
+	if err = a.tokens.Save(ctx, conn, userID, updated); err != nil {
+		a.logCloud("store cloud session", err)
 		return oauthSession{}, ErrCloudUnavailable
 	}
 	return updated, nil
 }
 
-func (s *Service) clearCloudSession(ctx context.Context, conn lockedDB, userID uuid.UUID) error {
-	if err := s.tokens.Clear(ctx, conn, userID); err != nil {
-		s.logCloud("clear cloud session", err)
+func (a *CloudAccount) clearCloudSession(ctx context.Context, conn lockedDB, userID uuid.UUID) error {
+	if err := a.tokens.Clear(ctx, conn, userID); err != nil {
+		a.logCloud("clear cloud session", err)
 		return ErrCloudUnavailable
 	}
 	return nil
@@ -277,39 +315,39 @@ func (s *Service) cloudBearer(ctx context.Context, user *models.User) (context.C
 	return ctx, token, nil
 }
 
-func (s *Service) cloudAccess(ctx context.Context, userID uuid.UUID) (string, error) {
-	session, err := s.tokens.Get(ctx, nil, userID)
+func (a *CloudAccount) cloudAccess(ctx context.Context, userID uuid.UUID) (string, error) {
+	session, err := a.tokens.Get(ctx, nil, userID)
 	if err != nil {
-		s.logCloud("load cloud session", err)
+		a.logCloud("load cloud session", err)
 		return "", ErrCloudUnavailable
 	}
 	if session.Refresh == "" {
 		return "", ErrCloudNotLinked
 	}
-	if accessStillValid(session.Access, session.ExpiresAt, s.currentTime()) {
+	if accessStillValid(session.Access, session.ExpiresAt, a.currentTime()) {
 		return session.Access, nil
 	}
 
 	var token string
-	err = s.locked(ctx, userRefreshLockKey(userID), func(ctx context.Context, conn lockedDB) error {
-		session, err := s.tokens.Get(ctx, conn, userID)
+	err = a.locked(ctx, userRefreshLockKey(userID), func(ctx context.Context, conn lockedDB) error {
+		session, err := a.tokens.Get(ctx, conn, userID)
 		if err != nil {
-			s.logCloud("load cloud session", err)
+			a.logCloud("load cloud session", err)
 			return ErrCloudUnavailable
 		}
 		if session.Refresh == "" {
 			return ErrCloudNotLinked
 		}
-		if accessStillValid(session.Access, session.ExpiresAt, s.currentTime()) {
+		if accessStillValid(session.Access, session.ExpiresAt, a.currentTime()) {
 			token = session.Access
 			return nil
 		}
 
-		updated, err := s.rotateSession(ctx, conn, userID, session.Refresh)
+		updated, err := a.rotateSession(ctx, conn, userID, session.Refresh)
 		if err != nil {
 			if errors.Is(err, ErrCloudNotLinked) {
 				// The refresh token is already dead. A failed local clear is retried on the next read.
-				_ = s.clearCloudSession(ctx, conn, userID)
+				_ = a.clearCloudSession(ctx, conn, userID)
 				return ErrCloudNotLinked
 			}
 			return err
@@ -321,6 +359,65 @@ func (s *Service) cloudAccess(ctx context.Context, userID uuid.UUID) (string, er
 		return "", err
 	}
 	return token, nil
+}
+
+// CloudAccessForMail returns a cloud access token for installation mail.
+// The token belongs to the earliest root user that has a refresh token.
+func (a *CloudAccount) CloudAccessForMail(ctx context.Context) (string, error) {
+	if a.permissionService == nil {
+		return "", ErrCloudUnavailable
+	}
+
+	ids, err := a.permissionService.RoleUsers(models.UserRoleRoot)
+	if err != nil {
+		a.logCloud("list root users", err)
+		return "", ErrCloudUnavailable
+	}
+
+	var chosen *models.User
+	for _, raw := range ids {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			a.logCloud("parse root user id", err)
+			return "", ErrCloudUnavailable
+		}
+		user, err := a.userByID(ctx, id)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			a.logCloud("load root user", err)
+			return "", ErrCloudUnavailable
+		}
+		if user == nil || !user.OauthRefreshToken.Valid || user.OauthRefreshToken.String == "" {
+			continue
+		}
+		if chosen == nil || userCreatedBefore(user, chosen) {
+			chosen = user
+		}
+	}
+	if chosen == nil {
+		return "", ErrCloudNotLinked
+	}
+	return a.cloudAccess(ctx, chosen.ID)
+}
+
+func (a *CloudAccount) userByID(ctx context.Context, id uuid.UUID) (*models.User, error) {
+	if a.storage == nil {
+		return nil, errors.New("user storage is not configured")
+	}
+	return a.storage.Users().GetByID(ctx, id)
+}
+
+func userCreatedBefore(left, right *models.User) bool {
+	var leftAt, rightAt time.Time
+	if left.CreatedAt.Valid {
+		leftAt = left.CreatedAt.Time
+	}
+	if right.CreatedAt.Valid {
+		rightAt = right.CreatedAt.Time
+	}
+	return leftAt.Before(rightAt)
 }
 
 func (s *Service) ensureInstallation(ctx context.Context) (string, string, error) {
@@ -386,29 +483,29 @@ func (s *Service) cacheInstallation(ctx context.Context, clientUUID, clientSecre
 	}
 }
 
-func (s *Service) locked(ctx context.Context, key int64, fn func(context.Context, lockedDB) error) error {
-	if s.locks == nil {
-		s.logCloud("cloud account lock", errors.New("lock is not configured"))
+func (a *CloudAccount) locked(ctx context.Context, key int64, fn func(context.Context, lockedDB) error) error {
+	if a.locks == nil {
+		a.logCloud("cloud account lock", errors.New("lock is not configured"))
 		return ErrCloudUnavailable
 	}
-	err := s.locks.WithLock(ctx, key, fn)
+	err := a.locks.WithLock(ctx, key, fn)
 	if err == nil || isCloudSentinel(err) {
 		return err
 	}
-	s.logCloud("cloud account lock", err)
+	a.logCloud("cloud account lock", err)
 	return ErrCloudUnavailable
 }
 
-func (s *Service) logCloud(message string, err error) {
-	if s.logger == nil || err == nil {
+func (a *CloudAccount) logCloud(message string, err error) {
+	if a.logger == nil || err == nil {
 		return
 	}
-	s.logger.Errorw(message, "error", err)
+	a.logger.Errorw(message, "error", err)
 }
 
-func (s *Service) currentTime() time.Time {
-	if s.clock != nil {
-		return s.clock()
+func (a *CloudAccount) currentTime() time.Time {
+	if a.clock != nil {
+		return a.clock()
 	}
 	return time.Now()
 }
@@ -480,8 +577,8 @@ func jwtExpiry(token string) (time.Time, bool) {
 	return time.Unix(claims.Exp, 0), true
 }
 
-func (s *Service) sessionFromPair(pair oauth.TokenPair) oauthSession {
-	expires := s.currentTime().Add(fallbackAccessTTL)
+func (a *CloudAccount) sessionFromPair(pair oauth.TokenPair) oauthSession {
+	expires := a.currentTime().Add(fallbackAccessTTL)
 	if exp, ok := jwtExpiry(pair.AccessToken); ok {
 		expires = exp
 	}
@@ -557,7 +654,7 @@ func (l pgAdvisoryLocker) WithLock(ctx context.Context, key int64, fn func(conte
 }
 
 type serviceInstallation struct {
-	svc *Service
+	account *CloudAccount
 }
 
 func (a serviceInstallation) Load(ctx context.Context, conn lockedDB) (string, string, installState, error) {
@@ -578,7 +675,7 @@ func (a serviceInstallation) one(ctx context.Context, conn lockedDB, name string
 	if conn != nil {
 		row, err = repo_settings.New(conn).GetByName(ctx, name)
 	} else {
-		row, err = a.svc.settingsService.GetRootSetting(ctx, name)
+		row, err = a.account.settingsService.GetRootSetting(ctx, name)
 	}
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -622,7 +719,7 @@ func redactSecret(err error, secret string) error {
 }
 
 type serviceTokens struct {
-	svc *Service
+	account *CloudAccount
 }
 
 func (a serviceTokens) Get(ctx context.Context, conn lockedDB, userID uuid.UUID) (oauthSession, error) {
@@ -669,5 +766,5 @@ func (a serviceTokens) querier(conn lockedDB) repo_users.Querier {
 	if conn != nil {
 		return repo_users.New(conn)
 	}
-	return a.svc.storage.Users()
+	return a.account.storage.Users()
 }

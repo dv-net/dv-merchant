@@ -64,6 +64,12 @@ func (s *Service) processRootSettingUpdate(
 		return s.settingsService.RemoveRootSetting(ctx, settingName)
 	}
 
+	if settingName == setting.NotificationSender && *newValue == setting.NotificationSenderDVNet {
+		if _, err = s.cloudAccess(ctx, usr.ID); err != nil {
+			return err
+		}
+	}
+
 	_, err = s.settingsService.SetRootSetting(ctx, settingName, *newValue)
 	if err != nil {
 		return err

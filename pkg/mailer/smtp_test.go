@@ -23,6 +23,7 @@ func (*testSession) Reset()                               {}
 func (*testSession) Logout() error                        { return nil }
 func (*testSession) Mail(string, *smtp.MailOptions) error { return nil }
 func (*testSession) Data(r io.Reader) error               { _, err := io.Copy(io.Discard, r); return err }
+
 func (*testSession) Rcpt(to string, _ *smtp.RcptOptions) error {
 	if to == rejectedRcpt {
 		return &smtp.SMTPError{Code: 550, EnhancedCode: smtp.EnhancedCode{5, 1, 1}, Message: "mailbox unavailable"}

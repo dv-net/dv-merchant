@@ -13,8 +13,8 @@ import (
 	"github.com/dv-net/dv-merchant/internal/service/setting"
 	"github.com/dv-net/dv-merchant/internal/settings"
 	"github.com/dv-net/dv-merchant/internal/storage/repos"
-	admin_requests "github.com/dv-net/dv-merchant/pkg/admin_gateway/requests"
-	admin_responses "github.com/dv-net/dv-merchant/pkg/admin_gateway/responses"
+	adminrequests "github.com/dv-net/dv-merchant/pkg/admin_gateway/requests"
+	adminresponses "github.com/dv-net/dv-merchant/pkg/admin_gateway/responses"
 	"github.com/dv-net/dv-merchant/pkg/logger"
 	"github.com/dv-net/dv-merchant/pkg/oauth"
 	mxlogger "github.com/dv-net/mx/logger"
@@ -213,6 +213,7 @@ func TestIdentityUnauthorizedDoesNotClearCloudSession(t *testing.T) {
 	require.Equal(t, 0, tokens.clears)
 	require.Equal(t, "refresh", tokens.session.Refresh)
 	require.Equal(t, []string{access}, identity.userTokens)
+	require.Equal(t, 0, identity.addressCalls)
 	require.Equal(t, 0, admin.ownerCalls)
 }
 
@@ -245,6 +246,7 @@ func TestOwnerDataUsesIdentityAccount(t *testing.T) {
 	require.NotNil(t, data.Telegram)
 	require.Equal(t, "desk", *data.Telegram)
 	require.Equal(t, []string{access}, identity.userTokens)
+	require.Equal(t, 0, identity.addressCalls)
 	require.NotContains(t, identity.userTokens, "legacy-token")
 	require.Equal(t, 0, admin.ownerCalls)
 }
@@ -258,6 +260,89 @@ func TestOwnerDataIdentityFailureStaysUnavailable(t *testing.T) {
 	svc.clock = func() time.Time { return now }
 
 	_, err := svc.GetOwnerData(context.Background(), &models.User{ID: uuid.New()})
+	require.ErrorIs(t, err, ErrCloudUnavailable)
+	require.Equal(t, 0, tokens.clears)
+	require.Equal(t, 0, identity.addressCalls)
+}
+
+func TestTopUpAddressesUsesIdentity(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	access := unsignedJWT(now.Add(10 * time.Minute).Unix())
+	identity := &fakeIdentity{addresses: []oauth.TopUpAddress{{
+		CurrencyID: "USDT.Tron",
+		Blockchain: "tron",
+		Address:    "TAddress",
+	}}}
+	tokens := &memTokens{session: oauthSession{Access: access, Refresh: "refresh", ExpiresAt: now.Add(10 * time.Minute)}}
+	svc := testCloudService(identity, &memInstall{}, tokens, &recordingAdmin{})
+	svc.clock = func() time.Time { return now }
+
+	addresses, err := svc.GetTopUpAddresses(context.Background(), &models.User{ID: uuid.New()})
+	require.NoError(t, err)
+	require.Equal(t, []TopUpAddress{{
+		CurrencyID: "USDT.Tron",
+		Blockchain: "tron",
+		Address:    "TAddress",
+	}}, addresses)
+	require.Equal(t, []string{access}, identity.addressTokens)
+	require.Equal(t, 0, identity.userCalls)
+}
+
+func TestTopUpAddressesWhenNotLinked(t *testing.T) {
+	identity := &fakeIdentity{}
+	svc := testCloudService(identity, &memInstall{}, &memTokens{}, &recordingAdmin{})
+
+	_, err := svc.GetTopUpAddresses(context.Background(), &models.User{ID: uuid.New()})
+	require.ErrorIs(t, err, ErrCloudNotLinked)
+	require.Equal(t, 0, identity.addressCalls)
+}
+
+func TestTopUpAddressesFailureStaysUnavailable(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	access := unsignedJWT(now.Add(10 * time.Minute).Unix())
+	identity := &fakeIdentity{
+		user:          oauth.User{UUID: uuid.MustParse("22222222-2222-2222-2222-222222222222")},
+		addressStatus: http.StatusBadGateway,
+	}
+	tokens := &memTokens{session: oauthSession{Access: access, Refresh: "refresh", ExpiresAt: now.Add(10 * time.Minute)}}
+	svc := testCloudService(identity, &memInstall{}, tokens, &recordingAdmin{})
+	svc.clock = func() time.Time { return now }
+
+	_, err := svc.GetTopUpAddresses(context.Background(), &models.User{ID: uuid.New()})
+	require.ErrorIs(t, err, ErrCloudUnavailable)
+	require.Equal(t, 0, tokens.clears)
+	require.Equal(t, []string{access}, identity.addressTokens)
+}
+
+func TestTopUpAddressesUnauthorizedIsNotLinked(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	access := unsignedJWT(now.Add(10 * time.Minute).Unix())
+	identity := &fakeIdentity{addressStatus: http.StatusUnauthorized}
+	tokens := &memTokens{session: oauthSession{Access: access, Refresh: "refresh", ExpiresAt: now.Add(10 * time.Minute)}}
+	svc := testCloudService(identity, &memInstall{}, tokens, &recordingAdmin{})
+	svc.clock = func() time.Time { return now }
+
+	_, err := svc.GetTopUpAddresses(context.Background(), &models.User{ID: uuid.New()})
+	require.ErrorIs(t, err, ErrCloudNotLinked)
+	require.Equal(t, 0, tokens.clears)
+	require.Equal(t, []string{access}, identity.addressTokens)
+}
+
+func TestTopUpAddressesRejectsIncompleteAddress(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	access := unsignedJWT(now.Add(10 * time.Minute).Unix())
+	identity := &fakeIdentity{
+		user: oauth.User{UUID: uuid.MustParse("22222222-2222-2222-2222-222222222222")},
+		addresses: []oauth.TopUpAddress{{
+			CurrencyID: "USDT.Tron",
+			Blockchain: "tron",
+		}},
+	}
+	tokens := &memTokens{session: oauthSession{Access: access, Refresh: "refresh", ExpiresAt: now.Add(10 * time.Minute)}}
+	svc := testCloudService(identity, &memInstall{}, tokens, &recordingAdmin{})
+	svc.clock = func() time.Time { return now }
+
+	_, err := svc.GetTopUpAddresses(context.Background(), &models.User{ID: uuid.New()})
 	require.ErrorIs(t, err, ErrCloudUnavailable)
 	require.Equal(t, 0, tokens.clears)
 }
@@ -523,12 +608,14 @@ func TestTelegramLinkUsesCloudAccess(t *testing.T) {
 
 func testCloudService(identity *fakeIdentity, install *memInstall, tokens *memTokens, admin *recordingAdmin) *Service {
 	return &Service{
-		logger:   logger.New("test", mxlogger.Config{Level: "fatal"}),
-		identity: identity,
-		locks:    &memLock{},
-		install:  install,
-		tokens:   tokens,
-		dvAuth:   admin,
+		CloudAccount: &CloudAccount{
+			logger:   logger.New("test", mxlogger.Config{Level: "fatal"}),
+			identity: identity,
+			locks:    &memLock{},
+			install:  install,
+			tokens:   tokens,
+		},
+		dvAuth: admin,
 	}
 }
 
@@ -585,13 +672,21 @@ func (m *memInstall) Save(_ context.Context, _ lockedDB, clientUUID, clientSecre
 type memTokens struct {
 	mu      sync.Mutex
 	session oauthSession
+	byUser  map[uuid.UUID]oauthSession
+	getErr  error
 	saves   int
 	clears  int
 }
 
-func (m *memTokens) Get(context.Context, lockedDB, uuid.UUID) (oauthSession, error) {
+func (m *memTokens) Get(_ context.Context, _ lockedDB, id uuid.UUID) (oauthSession, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.getErr != nil {
+		return oauthSession{}, m.getErr
+	}
+	if m.byUser != nil {
+		return m.byUser[id], nil
+	}
 	return m.session, nil
 }
 
@@ -635,6 +730,10 @@ type fakeIdentity struct {
 	lastRefresh     string
 	revokedSession  string
 	revokedToken    string
+	addressCalls    int
+	addressStatus   int
+	addresses       []oauth.TopUpAddress
+	addressTokens   []string
 }
 
 func (f *fakeIdentity) CreateInstallation(context.Context) (oauth.InstallationClient, error) {
@@ -701,6 +800,20 @@ func (f *fakeIdentity) CurrentUser(_ context.Context, accessToken string) (oauth
 	return f.user, nil
 }
 
+func (f *fakeIdentity) TopUpAddresses(_ context.Context, accessToken string) ([]oauth.TopUpAddress, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.addressCalls++
+	f.addressTokens = append(f.addressTokens, accessToken)
+	if f.addressStatus != 0 {
+		return nil, &oauth.StatusError{Status: f.addressStatus}
+	}
+	if f.addresses == nil {
+		return []oauth.TopUpAddress{}, nil
+	}
+	return f.addresses, nil
+}
+
 type recordingAdmin struct {
 	mu         sync.Mutex
 	tokens     []string
@@ -714,13 +827,13 @@ func (a *recordingAdmin) record(token string) {
 	a.ownerCalls++
 }
 
-func (a *recordingAdmin) GetAuthCode(context.Context, admin_requests.InitAuthRequest) (*admin_responses.InitAuthResponse, error) {
-	return &admin_responses.InitAuthResponse{}, nil
+func (a *recordingAdmin) GetAuthCode(context.Context, adminrequests.InitAuthRequest) (*adminresponses.InitAuthResponse, error) {
+	return &adminresponses.InitAuthResponse{}, nil
 }
 
-func (a *recordingAdmin) InitOwnerTg(_ context.Context, token string) (*admin_responses.InitOwnerTgResponse, error) {
+func (a *recordingAdmin) InitOwnerTg(_ context.Context, token string) (*adminresponses.InitOwnerTgResponse, error) {
 	a.record(token)
-	return &admin_responses.InitOwnerTgResponse{Link: "https://t.me/example"}, nil
+	return &adminresponses.InitOwnerTgResponse{Link: "https://t.me/example"}, nil
 }
 
 func (a *recordingAdmin) ConfirmUnlinkTg(context.Context, string, string) error { return nil }
@@ -775,7 +888,9 @@ func (mapSettings) SetStoreModelSetting(context.Context, setting.UpdateDTO, ...r
 func (mapSettings) GetAvailableStoreModelSettings(context.Context, setting.IModelSetting) ([]setting.Dto, error) {
 	return nil, nil
 }
+
 func (mapSettings) RemoveStoreModelSetting(context.Context, *models.Store, string) error { return nil }
-func (mapSettings) Is2faRequired(string) bool                                            { return false }
+
+func (mapSettings) Is2faRequired(string) bool { return false }
 
 var _ setting.ISettingService = mapSettings{}
