@@ -140,6 +140,26 @@ func (h *Handler) confirmCloudEmailCode(c fiber.Ctx) error {
 	return c.JSON(response.OkByMessage("ok"))
 }
 
+// unlinkCloudAccount unlinks the cloud account from this installation.
+//
+//	@Summary		Unlink the cloud account
+//	@Description	Revokes this installation's identity session and drops the local cloud tokens. Other identity sessions stay active
+//	@Tags			DVnet
+//	@Produce		json
+//	@Success		200	{object}	response.Result[string]
+//	@Failure		400	{object}	apierror.Errors
+//	@Router			/v1/dv-admin/console/cloud-account/unlink [post]
+func (h *Handler) unlinkCloudAccount(c fiber.Ctx) error {
+	user, err := loadAuthUser(c)
+	if err != nil {
+		return err
+	}
+	if err = h.services.UserService.UnlinkCloudAccount(c.Context(), user); err != nil {
+		return cloudAccountError(err)
+	}
+	return c.JSON(response.OkByMessage("ok"))
+}
+
 func cloudAccountError(err error) error {
 	switch {
 	case errors.Is(err, user.ErrInvalidCloudCode):
@@ -162,4 +182,5 @@ func (h *Handler) initConsoleRoutes(v3 fiber.Router) {
 	public.Get("/auth-link", h.getAuthLink)
 	public.Post("/cloud-account/request-code", h.requestCloudEmailCode)
 	public.Post("/cloud-account/confirm", h.confirmCloudEmailCode)
+	public.Post("/cloud-account/unlink", h.unlinkCloudAccount)
 }

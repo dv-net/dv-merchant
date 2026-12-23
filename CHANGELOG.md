@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- feat: unlink a cloud account with `POST /v1/dv-admin/console/cloud-account/unlink`. The call revokes this installation's identity session and drops the local tokens. Other identity sessions stay active
 - feat: in `dv_net` mode outbound mail goes to the notification gateway with the linked cloud account access token (`notification_gateway.base_url` / `MERCHANT_NOTIFICATION_GATEWAY_BASE_URL`, default `https://gw.dv.net/notifications`); enabling `dv_net` without a linked cloud account is rejected
 - fix: email payload values were rendered a second time without HTML escaping, a value with a mustache placeholder could insert raw HTML into the email
 - fix: a webhook endpoint could exhaust memory with an endless response: only the first 64 KiB are read. In a longer response `success` must be within them, otherwise the delivery counts as failed

@@ -43,6 +43,7 @@ type IUser interface { //nolint:interfacebloat
 	GetTopUpAddresses(ctx context.Context, user *models.User) ([]TopUpAddress, error)
 	RequestCloudEmailCode(ctx context.Context, user *models.User, email string) error
 	ConfirmCloudEmailCode(ctx context.Context, user *models.User, email, code string) error
+	UnlinkCloudAccount(ctx context.Context, user *models.User) error
 	GenerateTgLink(ctx context.Context, user *models.User) (string, error)
 }
 

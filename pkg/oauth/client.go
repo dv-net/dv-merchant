@@ -122,6 +122,15 @@ func (c *Client) CurrentUser(ctx context.Context, accessToken string) (User, err
 	return out, nil
 }
 
+// RevokeSession deletes one identity oauth session. It does not end the user's other sessions.
+func (c *Client) RevokeSession(ctx context.Context, accessToken, sessionID string) error {
+	id, err := uuid.Parse(sessionID)
+	if err != nil || id == uuid.Nil {
+		return fmt.Errorf("identity session id is invalid")
+	}
+	return c.do(ctx, http.MethodDelete, "/user/oauth-sessions/"+id.String(), accessToken, nil, nil)
+}
+
 func (c *Client) TopUpAddresses(ctx context.Context, accessToken string) ([]TopUpAddress, error) {
 	var out []TopUpAddress
 	if err := c.do(ctx, http.MethodGet, "/user/top-up-addresses", accessToken, nil, &out); err != nil {

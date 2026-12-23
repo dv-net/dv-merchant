@@ -6101,6 +6101,24 @@ paths:
       summary: Request a cloud account code
       tags:
       - DVnet
+  /v1/dv-admin/console/cloud-account/unlink:
+    post:
+      description: Revokes this installation's identity session and drops the local
+        cloud tokens. Other identity sessions stay active
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/JSONResponse-string'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/APIErrors'
+      summary: Unlink the cloud account
+      tags:
+      - DVnet
   /v1/dv-admin/console/owner-data:
     get:
       description: Get system information about initialization, root user existence,
