@@ -169,18 +169,18 @@ func (s *Service) ConfirmCloudEmailCode(ctx context.Context, user *models.User, 
 	if err != nil {
 		return err
 	}
-	pair, err := s.identity.ExchangeEmailCode(ctx, email, code, clientUUID, secret)
-	if err != nil {
-		var status *oauth.StatusError
-		if errors.As(err, &status) && status.Status == http.StatusUnprocessableEntity {
-			return ErrInvalidCloudCode
-		}
-		s.logCloud("confirm cloud email code", err)
-		return ErrCloudUnavailable
-	}
-
+	// The code is single-use, so it is spent only once the lock needed to store its tokens is held.
 	return s.locked(ctx, userRefreshLockKey(user.ID), func(ctx context.Context, conn lockedDB) error {
-		if err := s.tokens.Save(ctx, conn, user.ID, s.sessionFromPair(pair)); err != nil {
+		pair, err := s.identity.ExchangeEmailCode(ctx, email, code, clientUUID, secret)
+		if err != nil {
+			var status *oauth.StatusError
+			if errors.As(err, &status) && status.Status == http.StatusUnprocessableEntity {
+				return ErrInvalidCloudCode
+			}
+			s.logCloud("confirm cloud email code", err)
+			return ErrCloudUnavailable
+		}
+		if err = s.tokens.Save(ctx, conn, user.ID, s.sessionFromPair(pair)); err != nil {
 			s.logCloud("store cloud session", err)
 			return ErrCloudUnavailable
 		}

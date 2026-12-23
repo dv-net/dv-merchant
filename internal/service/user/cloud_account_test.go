@@ -110,6 +110,19 @@ func TestConfirmStoresTokensAndReturnsNone(t *testing.T) {
 	require.Equal(t, 0, identity.createCalls)
 }
 
+func TestConfirmDoesNotSpendCodeWithoutLock(t *testing.T) {
+	identity := &fakeIdentity{exchange: oauth.TokenPair{AccessToken: "access-secret", RefreshToken: "refresh-secret"}}
+	install := &memInstall{uuid: "stored-client", secret: "stored-secret", uuidRow: true, secretRow: true}
+	tokens := &memTokens{}
+	svc := testCloudService(identity, install, tokens, &recordingAdmin{})
+	svc.locks = busyLock{}
+
+	err := svc.ConfirmCloudEmailCode(context.Background(), &models.User{ID: uuid.New()}, "owner@example.com", "123456")
+	require.ErrorIs(t, err, ErrCloudUnavailable)
+	require.Empty(t, identity.lastCode)
+	require.Equal(t, 0, tokens.saves)
+}
+
 func TestConfirmRejectsInvalidCode(t *testing.T) {
 	identity := &fakeIdentity{exchangeStatus: http.StatusUnprocessableEntity}
 	install := &memInstall{uuid: "stored-client", secret: "stored-secret", uuidRow: true, secretRow: true}
@@ -631,6 +644,13 @@ func unsignedJWTWithSession(exp int64, sessionID string) string {
 	}
 	payload := base64.RawURLEncoding.EncodeToString([]byte(claims))
 	return header + "." + payload + ".sig"
+}
+
+// busyLock fails like an advisory lock whose wait timed out.
+type busyLock struct{}
+
+func (busyLock) WithLock(context.Context, int64, func(context.Context, lockedDB) error) error {
+	return context.DeadlineExceeded
 }
 
 type memLock struct {
