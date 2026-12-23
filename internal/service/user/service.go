@@ -5,23 +5,18 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"time"
 
-	"github.com/dv-net/dv-merchant/internal/config"
 	"github.com/dv-net/dv-merchant/internal/models"
 	"github.com/dv-net/dv-merchant/internal/service/notify"
-	"github.com/dv-net/dv-merchant/internal/service/permission"
 	"github.com/dv-net/dv-merchant/internal/service/processing"
 	"github.com/dv-net/dv-merchant/internal/service/setting"
 	"github.com/dv-net/dv-merchant/internal/service/store"
-	"github.com/dv-net/dv-merchant/internal/storage"
 	"github.com/dv-net/dv-merchant/internal/storage/repos"
 	"github.com/dv-net/dv-merchant/internal/storage/repos/repo_stores"
 	"github.com/dv-net/dv-merchant/internal/storage/repos/repo_users"
 	"github.com/dv-net/dv-merchant/internal/tools"
 	"github.com/dv-net/dv-merchant/pkg/admin_gateway"
 	admin_requests "github.com/dv-net/dv-merchant/pkg/admin_gateway/requests"
-	"github.com/dv-net/dv-merchant/pkg/logger"
 	"github.com/dv-net/dv-merchant/pkg/oauth"
 	"github.com/dv-net/dv-merchant/pkg/otp"
 	"github.com/google/uuid"
@@ -45,27 +40,20 @@ type IUser interface { //nolint:interfacebloat
 	UpdateRate(ctx context.Context, user *models.User, source models.RateSource, scale decimal.Decimal) error
 	InitOwnerRegistration(ctx context.Context, user *models.User) (link string, err error)
 	GetOwnerData(ctx context.Context, user *models.User) (OwnerData, error)
+	GetTopUpAddresses(ctx context.Context, user *models.User) ([]TopUpAddress, error)
 	RequestCloudEmailCode(ctx context.Context, user *models.User, email string) error
 	ConfirmCloudEmailCode(ctx context.Context, user *models.User, email, code string) error
+	UnlinkCloudAccount(ctx context.Context, user *models.User) error
 	GenerateTgLink(ctx context.Context, user *models.User) (string, error)
 }
 
 type Service struct {
-	cfg                 *config.Config
-	storage             storage.IStorage
-	logger              logger.Logger
+	*CloudAccount
 	storeService        store.IStore
-	permissionService   permission.IPermission
 	processingService   processing.IProcessingOwner
 	notificationService notify.INotificationService
-	settingsService     setting.ISettingService
 	dvAuth              admin_gateway.IOwner
 	otpSvc              *otp.Service
-	identity            identityAPI
-	locks               advisoryLocker
-	install             installationStore
-	tokens              oauthTokenStore
-	clock               func() time.Time
 }
 
 const PageSize = 10
@@ -73,31 +61,21 @@ const PageSize = 10
 var _ IUser = (*Service)(nil)
 
 func New(
-	cfg *config.Config,
-	storage storage.IStorage,
+	account *CloudAccount,
 	storeService store.IStore,
-	permissionService permission.IPermission,
 	processingService processing.IProcessingOwner,
 	notificationService notify.INotificationService,
-	logger logger.Logger,
-	settingsService setting.ISettingService,
 	dvAuth admin_gateway.IOwner,
 	otpSvc *otp.Service,
 ) *Service {
-	svc := &Service{
-		cfg:                 cfg,
-		storage:             storage,
+	return &Service{
+		CloudAccount:        account,
 		storeService:        storeService,
-		permissionService:   permissionService,
 		processingService:   processingService,
 		notificationService: notificationService,
-		logger:              logger,
-		settingsService:     settingsService,
 		dvAuth:              dvAuth,
 		otpSvc:              otpSvc,
 	}
-	svc.initCloud()
-	return svc
 }
 
 func (s *Service) GetAllUsers(ctx context.Context, page int32) ([]*models.User, error) {
@@ -367,6 +345,46 @@ func (s *Service) GetOwnerData(ctx context.Context, user *models.User) (OwnerDat
 		IdentityUUID: account.UUID.String(),
 		Telegram:     account.Telegram,
 	}, nil
+}
+
+func (s *Service) GetTopUpAddresses(ctx context.Context, user *models.User) ([]TopUpAddress, error) {
+	if user == nil {
+		return nil, ErrCloudNotLinked
+	}
+	token, err := s.cloudAccess(ctx, user.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := s.identity.TopUpAddresses(ctx, token)
+	if err != nil {
+		if status, ok := errors.AsType[*oauth.StatusError](err); ok && status.Status == http.StatusUnauthorized {
+			return nil, ErrCloudNotLinked
+		}
+		s.logCloud("load top-up addresses", err)
+		return nil, ErrCloudUnavailable
+	}
+	addresses, err := topUpAddressesFromIdentity(rows)
+	if err != nil {
+		s.logCloud("load top-up addresses", err)
+		return nil, ErrCloudUnavailable
+	}
+	return addresses, nil
+}
+
+func topUpAddressesFromIdentity(rows []oauth.TopUpAddress) ([]TopUpAddress, error) {
+	addresses := make([]TopUpAddress, 0, len(rows))
+	for _, row := range rows {
+		if row.CurrencyID == "" || row.Blockchain == "" || row.Address == "" {
+			return nil, errors.New("identity returned an incomplete top-up address")
+		}
+		addresses = append(addresses, TopUpAddress{
+			CurrencyID: row.CurrencyID,
+			Blockchain: row.Blockchain,
+			Address:    row.Address,
+		})
+	}
+	return addresses, nil
 }
 
 func (s *Service) sendUserEmailConfirmation(ctx context.Context, usr models.User, code int) {

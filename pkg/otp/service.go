@@ -27,12 +27,14 @@ type Config struct {
 
 type CodeGenerator func() int
 
-type StringCodeGenerator func() (string, error)
-type Service struct {
-	config  *Config
-	codeGen CodeGenerator
-	store   key_value.IKeyValue
-}
+type (
+	StringCodeGenerator func() (string, error)
+	Service             struct {
+		config  *Config
+		codeGen CodeGenerator
+		store   key_value.IKeyValue
+	}
+)
 
 func New(cfg *Config, codeGen CodeGenerator, store key_value.IKeyValue) *Service {
 	return &Service{

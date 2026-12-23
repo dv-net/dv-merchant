@@ -1252,6 +1252,32 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/dv-admin/console/cloud-account/unlink": {
+            "post": {
+                "description": "Revokes this installation's identity session and drops the local cloud tokens. Other identity sessions stay active",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "DVnet"
+                ],
+                "summary": "Unlink the cloud account",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/JSONResponse-string"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/dv-admin/console/owner-data": {
             "get": {
                 "description": "Get system information about initialization, root user existence, registration status",
@@ -1271,6 +1297,32 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad request",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/dv-admin/console/top-up-addresses": {
+            "get": {
+                "description": "Reads the linked identity account wallet from the gateway. The list is not stored. Call this when the user is about to top up, not on the account card refresh",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "DVnet"
+                ],
+                "summary": "Get balance top-up addresses",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/JSONResponse-array_TopUpAddress"
+                        }
+                    },
+                    "400": {
+                        "description": "Account is not linked or the gateway did not answer",
                         "schema": {
                             "$ref": "#/definitions/APIErrors"
                         }
@@ -16161,6 +16213,23 @@ const docTemplate = `{
                 }
             }
         },
+        "JSONResponse-array_TopUpAddress": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/TopUpAddress"
+                    }
+                },
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
         "JSONResponse-array_UserNotificationResponse": {
             "type": "object",
             "properties": {
@@ -18196,6 +18265,20 @@ const docTemplate = `{
                     "$ref": "#/definitions/CurrencyIcon"
                 },
                 "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "TopUpAddress": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "blockchain": {
+                    "type": "string"
+                },
+                "currency_id": {
                     "type": "string"
                 }
             }

@@ -11,35 +11,40 @@ import (
 
 type (
 	Config struct {
-		RolesModelPath      string              `yaml:"roles_model_path" required:"true" default:"configs/rbac_model.conf"`
-		RolesPoliciesPath   string              `yaml:"roles_policies_path" required:"true" default:"configs/rbac_policies.csv"`
-		App                 AppConfig           `yaml:"app"`
-		HTTP                HTTPConfig          `yaml:"http"`
-		Seed                SeedConfig          `yaml:"seed"`
-		Postgres            PostgresDB          `yaml:"postgres"`
-		Redis               RedisDB             `yaml:"redis"`
-		Exrate              ExrateConfig        `yaml:"exrate"`
-		Admin               AdminConfig         `yaml:"admin"`
-		Notify              NotifyConfig        `yaml:"notify"`
-		WebHook             WebHook             `yaml:"web_hook"`
-		EProxy              EProxy              `yaml:"e_proxy"`
-		Transfers           Transfers           `yaml:"transfers"`
-		Ops                 ops.Config          `yaml:"ops"`
-		KeyValue            KeyValue            `yaml:"key_value"`
-		Transactions        Transactions        `yaml:"transactions"`
-		Wallets             Wallets             `yaml:"wallets"`
-		ExternalStoreLimits ExternalStoreLimits `yaml:"external_store_limits"`
-		Log                 logger.Config       `yaml:"log"`
-		Blockchain          Blockchain          `yaml:"blockchain"`
-		Updater             Updater             `yaml:"updater"`
-		Turnstile           Turnstile           `yaml:"turnstile"`
-		AML                 AML                 `yaml:"aml"`
-		Auth                Auth                `yaml:"auth"`
-		Oauth               OAuthConfig         `yaml:"oauth"`
+		RolesModelPath      string                    `yaml:"roles_model_path" required:"true" default:"configs/rbac_model.conf"`
+		RolesPoliciesPath   string                    `yaml:"roles_policies_path" required:"true" default:"configs/rbac_policies.csv"`
+		App                 AppConfig                 `yaml:"app"`
+		HTTP                HTTPConfig                `yaml:"http"`
+		Seed                SeedConfig                `yaml:"seed"`
+		Postgres            PostgresDB                `yaml:"postgres"`
+		Redis               RedisDB                   `yaml:"redis"`
+		Exrate              ExrateConfig              `yaml:"exrate"`
+		Admin               AdminConfig               `yaml:"admin"`
+		Notify              NotifyConfig              `yaml:"notify"`
+		WebHook             WebHook                   `yaml:"web_hook"`
+		EProxy              EProxy                    `yaml:"e_proxy"`
+		Transfers           Transfers                 `yaml:"transfers"`
+		Ops                 ops.Config                `yaml:"ops"`
+		KeyValue            KeyValue                  `yaml:"key_value"`
+		Transactions        Transactions              `yaml:"transactions"`
+		Wallets             Wallets                   `yaml:"wallets"`
+		ExternalStoreLimits ExternalStoreLimits       `yaml:"external_store_limits"`
+		Log                 logger.Config             `yaml:"log"`
+		Blockchain          Blockchain                `yaml:"blockchain"`
+		Updater             Updater                   `yaml:"updater"`
+		Turnstile           Turnstile                 `yaml:"turnstile"`
+		AML                 AML                       `yaml:"aml"`
+		Auth                Auth                      `yaml:"auth"`
+		Oauth               OAuthConfig               `yaml:"oauth"`
+		NotificationGateway NotificationGatewayConfig `yaml:"notification_gateway"`
 	}
 
 	OAuthConfig struct {
 		BaseURL string `yaml:"base_url" default:"https://gw.dv.net/id" usage:"identity service base URL used to link a cloud account"`
+	}
+
+	NotificationGatewayConfig struct {
+		BaseURL string `yaml:"base_url" default:"https://gw.dv.net/notifications" usage:"base URL for dv_net outbound mail; the client appends /notifications and the default already ends with that prefix" example:"https://gw.dv.net/notifications"`
 	}
 
 	Auth struct {

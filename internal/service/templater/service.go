@@ -209,12 +209,7 @@ func (o *Service) ClearCacheForTemplate(templateName string) {
 
 // applyLocalization applies localization data to the payload based on language
 func (o *Service) applyLocalization(payload IEmailPayload) error {
-	locale := o.localizationFiles[util.ParseLanguageTag(payload.GetLanguage()).String()]
-
-	// If no localization file is found, fallback to English
-	if locale == nil {
-		locale = o.localizationFiles[language.English.String()]
-	}
+	locale := o.localeFor(payload.GetLanguage())
 
 	// Apply localization directly to payload using existing snake_case JSON tags
 	// The camelCase transformation will happen later in payloadToMap for mustache
@@ -297,7 +292,9 @@ func camelToSnakeCase(str string) string {
 	return strings.ToLower(result.String())
 }
 
-// renderTemplate renders the template with payload data, handling nested localization
+// renderTemplate renders the template with payload data. Placeholders inside the localized strings are
+// resolved before rendering: the email itself is rendered once, so payload values are always HTML escaped
+// and never parsed as a template.
 func (o *Service) renderTemplate(template *mustache.Template, payload IEmailPayload) (*bytes.Buffer, error) {
 	// Convert payload to map with camelCase keys for mustache
 	payloadMap, err := o.payloadToMap(payload)
@@ -305,24 +302,97 @@ func (o *Service) renderTemplate(template *mustache.Template, payload IEmailPayl
 		return nil, wrapError(err, "failed to convert payload to map")
 	}
 
+	resolved, err := resolveLocalizedStrings(o.localeFor(payload.GetLanguage()), payloadMap)
+	if err != nil {
+		return nil, wrapError(err, "failed to resolve localized strings")
+	}
+
 	buffer := new(bytes.Buffer)
-	if err := template.FRender(buffer, payloadMap); err != nil {
+	if err := template.FRender(buffer, replaceStrings(payloadMap, resolved)); err != nil {
 		return nil, wrapError(err, "failed to render template")
 	}
 
-	renderedEmail, err := mustache.ParseStringRaw(buffer.String(), true)
-	if err != nil {
-		return nil, wrapError(err, "failed to parse email template")
-	}
-
-	// Re-render email template to add nested localization
-	// TODO: Find a better way to handle nested localization, this is a workaround
-	buffer.Reset()
-	if err := renderedEmail.FRender(buffer, payloadMap); err != nil {
-		return nil, wrapError(err, "failed to re-render email template")
-	}
-
 	return buffer, nil
+}
+
+// localeFor returns the localization file of the language, English if there is none
+func (o *Service) localeFor(lang string) []byte {
+	if locale := o.localizationFiles[util.ParseLanguageTag(lang).String()]; locale != nil {
+		return locale
+	}
+	return o.localizationFiles[language.English.String()]
+}
+
+// resolveLocalizedStrings renders the localized strings with placeholders and returns them by their source text.
+// The result is not escaped, it is escaped when the email template is rendered.
+func resolveLocalizedStrings(locale []byte, data map[string]interface{}) (map[string]string, error) {
+	var localized interface{}
+	if err := json.Unmarshal(locale, &localized); err != nil {
+		return nil, fmt.Errorf("parse localization file: %w", err)
+	}
+
+	resolved := make(map[string]string)
+	var walk func(value interface{}) error
+	walk = func(value interface{}) error {
+		switch v := value.(type) {
+		case map[string]interface{}:
+			for _, item := range v {
+				if err := walk(item); err != nil {
+					return err
+				}
+			}
+		case []interface{}:
+			for _, item := range v {
+				if err := walk(item); err != nil {
+					return err
+				}
+			}
+		case string:
+			if !strings.Contains(v, "{{") {
+				return nil
+			}
+			tmpl, err := mustache.ParseStringRaw(v, true)
+			if err != nil {
+				return fmt.Errorf("parse localized string %q: %w", v, err)
+			}
+			text, err := tmpl.Render(data)
+			if err != nil {
+				return fmt.Errorf("render localized string %q: %w", v, err)
+			}
+			resolved[v] = text
+		}
+		return nil
+	}
+
+	if err := walk(localized); err != nil {
+		return nil, err
+	}
+	return resolved, nil
+}
+
+// replaceStrings returns a copy of the value where strings found in the replacements are replaced
+func replaceStrings(value interface{}, replacements map[string]string) interface{} {
+	switch v := value.(type) {
+	case map[string]interface{}:
+		result := make(map[string]interface{}, len(v))
+		for key, item := range v {
+			result[key] = replaceStrings(item, replacements)
+		}
+		return result
+	case []interface{}:
+		result := make([]interface{}, len(v))
+		for i, item := range v {
+			result[i] = replaceStrings(item, replacements)
+		}
+		return result
+	case string:
+		if text, ok := replacements[v]; ok {
+			return text
+		}
+		return v
+	default:
+		return value
+	}
 }
 
 // AssembleEmail creates a complete email from template and payload data
