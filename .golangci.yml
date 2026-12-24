@@ -2,6 +2,8 @@ version: "2"
 run:
   modules-download-mode: readonly
   allow-parallel-runners: true
+  build-tags:
+    - integration
 linters:
   enable:
     - asciicheck

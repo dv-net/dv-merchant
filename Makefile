@@ -1,5 +1,5 @@
 .PHONY: build build-linux build-linux-arm64 build-darwin build-darwin-arm64 build-all build_custom_linter \
-	run start test version version-number lint fmt genmocks gensql migrate \
+	run start test test-integration version version-number lint fmt genmocks gensql migrate \
 	db-create-migration db-create-seed db-seed swag-gen swag-gen-external genenvs builds update-frontend
 .SILENT:
 .DEFAULT_GOAL := run
@@ -75,6 +75,10 @@ start:
 
 test:
 	go test ./...
+
+## Tests against live services (dv-processing, exchanges). They can move real funds!
+test-integration:
+	go test -count=1 -tags=integration ./...
 
 version: ## Version of the project to built
 	echo $(VERSION)

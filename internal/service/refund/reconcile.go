@@ -24,6 +24,13 @@ const (
 	reconcileMaxItems = 100
 )
 
+// IReconciler is the background worker of the refund requests
+type IReconciler interface {
+	RunReconciler(ctx context.Context)
+}
+
+var _ IReconciler = (*Service)(nil)
+
 // RunReconciler periodically resolves refund requests which are in flight for too long
 func (s *Service) RunReconciler(ctx context.Context) {
 	var inProgress atomic.Bool

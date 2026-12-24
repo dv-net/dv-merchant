@@ -65,6 +65,9 @@ func buildWorkers(services *service.Services, conf *config.Config, _ storage.ISt
 	add("refund_reconciler", services.RefundReconciler != nil, func(ctx context.Context) {
 		services.RefundReconciler.RunReconciler(ctx)
 	})
+	add("refund_reminder", services.RefundReminder != nil, func(ctx context.Context) {
+		services.RefundReminder.Run(ctx)
+	})
 
 	return workers
 }

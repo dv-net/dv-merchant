@@ -743,6 +743,7 @@ schemas:
               skip_columns:
                 - id
                 - updated_at
+                - next_refund_reminder_at
               column_values:
                 created_at: now()
             get:

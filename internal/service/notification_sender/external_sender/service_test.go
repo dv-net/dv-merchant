@@ -19,7 +19,7 @@ const (
 
 func TestSendPostsEveryNotificationType(t *testing.T) {
 	types := allNotificationTypes()
-	require.Len(t, types, 17)
+	require.Len(t, types, 18)
 
 	for _, typ := range types {
 		t.Run(typ.String(), func(t *testing.T) {
@@ -219,6 +219,20 @@ func TestSendReturnsGatewayError(t *testing.T) {
 	require.NotContains(t, err.Error(), mailToken)
 }
 
+func TestSendDropsAMLRefundURL(t *testing.T) {
+	gateway := &fakeGateway{}
+	svc := New(gateway, &tokenProvider{token: mailToken})
+
+	require.NoError(t, svc.Send(t.Context(), models.NotificationSendQueue{
+		ID:          uuid.New(),
+		Type:        models.NotificationTypeAMLRefund,
+		Destination: mailDestination,
+		Parameters:  []byte(`{"language":"ru","days_left":"84","refund_url":"https://pay.example.com/pay/wallet/1"}`),
+	}))
+	require.NotContains(t, gateway.req.Data, "refund_url")
+	require.Equal(t, "84", gateway.req.Data["days_left"])
+}
+
 func allNotificationTypes() []models.NotificationType {
 	return []models.NotificationType{
 		models.NotificationTypeUserVerification,
@@ -238,6 +252,7 @@ func allNotificationTypes() []models.NotificationType {
 		models.NotificationTypeUserCryptoReceipt,
 		models.NotificationTypeRefundVerificationCode,
 		models.NotificationTypeDepositAMLBlocked,
+		models.NotificationTypeAMLRefund,
 	}
 }
 

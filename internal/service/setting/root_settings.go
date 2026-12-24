@@ -71,12 +71,15 @@ var MailerSettings = []string{
 	MailerEncryption,
 }
 
+// SensitiveSettings are not returned by the settings API
 var SensitiveSettings = []string{
 	DvAdminSecretKey,
 	ProcessingClientID,
 	ProcessingClientKey,
 	OAuthClientUUID,
 	OAuthClientSecret,
+	// not a secret: it is pinned by the service, a value typed by hand breaks the owner creation
+	SignerIdentityPublicKey,
 }
 
 var validRootSettings = map[string][]string{

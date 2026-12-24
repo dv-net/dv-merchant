@@ -16,6 +16,7 @@ import (
 const (
 	emailChannel  = "email"
 	defaultLocale = "en"
+	refundURLKey  = "refund_url"
 )
 
 var (
@@ -65,6 +66,10 @@ func (svc *Service) Send(ctx context.Context, notification models.NotificationSe
 	data, locale, err := parseParameters(notification.Parameters)
 	if err != nil {
 		return err
+	}
+	if notification.Type == models.NotificationTypeAMLRefund {
+		// the refund link is only for the emails sent by our own SMTP
+		delete(data, refundURLKey)
 	}
 	if svc.tokens == nil {
 		return errTokenProviderMissing

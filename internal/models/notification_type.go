@@ -45,6 +45,8 @@ func (o NotificationType) Label() string {
 		return "Refund verification code"
 	case NotificationTypeDepositAMLBlocked:
 		return "Deposit AML blocked"
+	case NotificationTypeAMLRefund:
+		return "AML refund reminder"
 	default:
 		return "Unknown Notification Type"
 	}
@@ -68,6 +70,7 @@ const (
 	NotificationTypeUserCryptoReceipt              NotificationType = "user_crypto_receipt"
 	NotificationTypeRefundVerificationCode         NotificationType = "refund_verification_code"
 	NotificationTypeDepositAMLBlocked              NotificationType = "deposit_aml_blocked"
+	NotificationTypeAMLRefund                      NotificationType = "aml_refund"
 )
 
 var validNotificationTypes = map[NotificationType]struct{}{
@@ -88,4 +91,5 @@ var validNotificationTypes = map[NotificationType]struct{}{
 	NotificationTypeUserCryptoReceipt:              {},
 	NotificationTypeRefundVerificationCode:         {},
 	NotificationTypeDepositAMLBlocked:              {},
+	NotificationTypeAMLRefund:                      {},
 }

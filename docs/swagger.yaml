@@ -2920,6 +2920,7 @@ definitions:
     - user_crypto_receipt
     - refund_verification_code
     - deposit_aml_blocked
+    - aml_refund
     type: string
     x-enum-varnames:
     - NotificationTypeUserVerification
@@ -2939,6 +2940,7 @@ definitions:
     - NotificationTypeUserCryptoReceipt
     - NotificationTypeRefundVerificationCode
     - NotificationTypeDepositAMLBlocked
+    - NotificationTypeAMLRefund
   NotificationTypeListResponse:
     properties:
       types:
@@ -6883,6 +6885,7 @@ paths:
           - user_crypto_receipt
           - refund_verification_code
           - deposit_aml_blocked
+          - aml_refund
           type: string
         name: types
         type: array

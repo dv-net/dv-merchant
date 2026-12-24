@@ -130,7 +130,8 @@ type Services struct {
 	AMLUserSettings               aml.IUserAmlSettings
 	AMLHistoryService             aml.IHistoryService
 	RefundService                 refund.IRefundService
-	RefundReconciler              *refund.Service
+	RefundReconciler              refund.IReconciler
+	RefundReminder                refund.IReminder
 }
 
 //nolint:funlen
@@ -319,6 +320,7 @@ func NewServices(
 		AMLHistoryService:             amlService,
 		RefundService:                 refundService,
 		RefundReconciler:              refundService,
+		RefundReminder:                refund.NewReminder(logger, storage, settingService, conf.Refund.StorageDays),
 	}, nil
 }
 

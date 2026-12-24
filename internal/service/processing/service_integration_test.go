@@ -1,9 +1,10 @@
+//go:build integration
+
 package processing_test
 
 import (
 	"context"
 	"fmt"
-	"os"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -22,10 +23,6 @@ func newClient() *processing.Processing {
 }
 
 func TestCreateTransfer(t *testing.T) {
-	if os.Getenv("CI") == "true" {
-		t.Skip()
-	}
-
 	p := newClient()
 
 	resp, err := p.Transfers().Create(context.Background(), connect.NewRequest(&transferv1.CreateRequest{

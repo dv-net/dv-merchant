@@ -18,7 +18,7 @@ require (
 	github.com/dv-net/dv-processing v0.10.0
 	github.com/dv-net/dv-proto v0.5.6
 	github.com/dv-net/dv-signer v0.0.1
-	github.com/dv-net/email-template v0.1.8
+	github.com/dv-net/email-template v0.1.9
 	github.com/dv-net/go-bip39 v1.1.1
 	github.com/dv-net/mx v0.1.3
 	github.com/dv-net/xconfig v0.1.0

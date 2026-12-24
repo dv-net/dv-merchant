@@ -34,6 +34,7 @@ type (
 		Updater             Updater                   `yaml:"updater"`
 		Turnstile           Turnstile                 `yaml:"turnstile"`
 		AML                 AML                       `yaml:"aml"`
+		Refund              Refund                    `yaml:"refund"`
 		Auth                Auth                      `yaml:"auth"`
 		Oauth               OAuthConfig               `yaml:"oauth"`
 		NotificationGateway NotificationGatewayConfig `yaml:"notification_gateway"`
@@ -141,6 +142,10 @@ type (
 		BitOK   BitOK   `yaml:"bit_ok" required:"true"`
 		AMLBot  AMLBot  `yaml:"aml_bot" required:"true"`
 		CoinKyt CoinKyt `yaml:"coin_kyt" required:"true"`
+	}
+
+	Refund struct {
+		StorageDays int32 `yaml:"storage_days" default:"90" validate:"min=1" usage:"days to refund a blocked deposit, the payer is reminded daily"`
 	}
 
 	BitOK struct {

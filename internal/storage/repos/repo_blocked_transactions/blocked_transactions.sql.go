@@ -14,8 +14,109 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+const claimRefundReminders = `-- name: ClaimRefundReminders :many
+WITH due AS (
+    SELECT b.id,
+           floor(extract(epoch FROM now()::timestamp - b.created_at) / 86400)::int AS days_passed,
+           EXISTS (SELECT 1 FROM refund_requests rr WHERE rr.blocked_transaction_id = b.id) AS refund_requested
+    FROM blocked_transactions b
+    WHERE b.next_refund_reminder_at <= now()
+    ORDER BY b.next_refund_reminder_at
+    LIMIT $2::int
+    FOR UPDATE OF b SKIP LOCKED
+)
+UPDATE blocked_transactions bt
+SET next_refund_reminder_at = CASE
+        WHEN due.refund_requested OR due.days_passed + 1 >= $1::int THEN NULL
+        ELSE bt.created_at + interval '1 day' * (due.days_passed + 1)
+    END
+FROM due,
+     transactions t,
+     currencies c,
+     wallets w
+WHERE bt.id = due.id
+  AND t.id = bt.transaction_id
+  AND c.id = t.currency_id
+  AND w.id = bt.wallet_id
+RETURNING bt.id,
+    bt.store_id,
+    bt.wallet_id,
+    bt.risk_level,
+    bt.block_reasons,
+    t.tx_hash,
+    t.amount_usd,
+    t.created_at AS payment_date,
+    c.code AS currency_code,
+    t.blockchain,
+    w.email,
+    w.locale,
+    ($1::int - due.days_passed)::int AS days_left,
+    (NOT due.refund_requested AND due.days_passed < $1::int)::boolean AS should_send
+`
+
+type ClaimRefundRemindersParams struct {
+	StorageDays int32 `db:"storage_days" json:"storage_days"`
+	MaxItems    int32 `db:"max_items" json:"max_items"`
+}
+
+type ClaimRefundRemindersRow struct {
+	ID           uuid.UUID              `db:"id" json:"id"`
+	StoreID      uuid.UUID              `db:"store_id" json:"store_id"`
+	WalletID     uuid.UUID              `db:"wallet_id" json:"wallet_id"`
+	RiskLevel    string                 `db:"risk_level" json:"risk_level"`
+	BlockReasons models.AmlBlockReasons `db:"block_reasons" json:"block_reasons"`
+	TxHash       string                 `db:"tx_hash" json:"tx_hash"`
+	AmountUsd    decimal.NullDecimal    `db:"amount_usd" json:"amount_usd"`
+	PaymentDate  pgtype.Timestamp       `db:"payment_date" json:"payment_date"`
+	CurrencyCode string                 `db:"currency_code" json:"currency_code"`
+	Blockchain   models.Blockchain      `db:"blockchain" json:"blockchain"`
+	Email        pgtype.Text            `db:"email" json:"email"`
+	Locale       string                 `db:"locale" json:"locale"`
+	DaysLeft     int32                  `db:"days_left" json:"days_left"`
+	ShouldSend   bool                   `db:"should_send" json:"should_send"`
+}
+
+// Takes the blocked transactions whose reminder is due and moves them to the next daily slot. Slots are
+// counted from created_at: the time does not drift and slots missed during a downtime are skipped.
+// Reminders stop (null) when a refund is requested or the storage period ends; such rows
+// are returned with should_send = false.
+func (q *Queries) ClaimRefundReminders(ctx context.Context, arg ClaimRefundRemindersParams) ([]*ClaimRefundRemindersRow, error) {
+	rows, err := q.db.Query(ctx, claimRefundReminders, arg.StorageDays, arg.MaxItems)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []*ClaimRefundRemindersRow{}
+	for rows.Next() {
+		var i ClaimRefundRemindersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.StoreID,
+			&i.WalletID,
+			&i.RiskLevel,
+			&i.BlockReasons,
+			&i.TxHash,
+			&i.AmountUsd,
+			&i.PaymentDate,
+			&i.CurrencyCode,
+			&i.Blockchain,
+			&i.Email,
+			&i.Locale,
+			&i.DaysLeft,
+			&i.ShouldSend,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, &i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getAllWithTxByWalletID = `-- name: GetAllWithTxByWalletID :many
-SELECT bt.id, bt.user_id, bt.store_id, bt.transaction_id, bt.aml_check_id, bt.wallet_id, bt.risk_level, bt.score, bt.created_at, bt.updated_at, bt.block_reasons,
+SELECT bt.id, bt.user_id, bt.store_id, bt.transaction_id, bt.aml_check_id, bt.wallet_id, bt.risk_level, bt.score, bt.created_at, bt.updated_at, bt.block_reasons, bt.next_refund_reminder_at,
        t.tx_hash,
        t.amount,
        t.amount_usd,
@@ -32,25 +133,26 @@ ORDER BY bt.created_at DESC
 `
 
 type GetAllWithTxByWalletIDRow struct {
-	ID            uuid.UUID              `db:"id" json:"id"`
-	UserID        uuid.UUID              `db:"user_id" json:"user_id"`
-	StoreID       uuid.UUID              `db:"store_id" json:"store_id"`
-	TransactionID uuid.UUID              `db:"transaction_id" json:"transaction_id"`
-	AmlCheckID    uuid.UUID              `db:"aml_check_id" json:"aml_check_id"`
-	WalletID      uuid.UUID              `db:"wallet_id" json:"wallet_id"`
-	RiskLevel     string                 `db:"risk_level" json:"risk_level"`
-	Score         decimal.Decimal        `db:"score" json:"score"`
-	CreatedAt     pgtype.Timestamp       `db:"created_at" json:"created_at"`
-	UpdatedAt     pgtype.Timestamp       `db:"updated_at" json:"updated_at"`
-	BlockReasons  models.AmlBlockReasons `db:"block_reasons" json:"block_reasons"`
-	TxHash        string                 `db:"tx_hash" json:"tx_hash"`
-	Amount        decimal.Decimal        `db:"amount" json:"amount"`
-	AmountUsd     decimal.NullDecimal    `db:"amount_usd" json:"amount_usd"`
-	CurrencyID    string                 `db:"currency_id" json:"currency_id"`
-	CurrencyCode  string                 `db:"currency_code" json:"currency_code"`
-	Blockchain    models.Blockchain      `db:"blockchain" json:"blockchain"`
-	FromAddress   string                 `db:"from_address" json:"from_address"`
-	ToAddress     string                 `db:"to_address" json:"to_address"`
+	ID                   uuid.UUID              `db:"id" json:"id"`
+	UserID               uuid.UUID              `db:"user_id" json:"user_id"`
+	StoreID              uuid.UUID              `db:"store_id" json:"store_id"`
+	TransactionID        uuid.UUID              `db:"transaction_id" json:"transaction_id"`
+	AmlCheckID           uuid.UUID              `db:"aml_check_id" json:"aml_check_id"`
+	WalletID             uuid.UUID              `db:"wallet_id" json:"wallet_id"`
+	RiskLevel            string                 `db:"risk_level" json:"risk_level"`
+	Score                decimal.Decimal        `db:"score" json:"score"`
+	CreatedAt            pgtype.Timestamp       `db:"created_at" json:"created_at"`
+	UpdatedAt            pgtype.Timestamp       `db:"updated_at" json:"updated_at"`
+	BlockReasons         models.AmlBlockReasons `db:"block_reasons" json:"block_reasons"`
+	NextRefundReminderAt pgtype.Timestamp       `db:"next_refund_reminder_at" json:"next_refund_reminder_at"`
+	TxHash               string                 `db:"tx_hash" json:"tx_hash"`
+	Amount               decimal.Decimal        `db:"amount" json:"amount"`
+	AmountUsd            decimal.NullDecimal    `db:"amount_usd" json:"amount_usd"`
+	CurrencyID           string                 `db:"currency_id" json:"currency_id"`
+	CurrencyCode         string                 `db:"currency_code" json:"currency_code"`
+	Blockchain           models.Blockchain      `db:"blockchain" json:"blockchain"`
+	FromAddress          string                 `db:"from_address" json:"from_address"`
+	ToAddress            string                 `db:"to_address" json:"to_address"`
 }
 
 func (q *Queries) GetAllWithTxByWalletID(ctx context.Context, walletID uuid.UUID) ([]*GetAllWithTxByWalletIDRow, error) {
@@ -74,6 +176,7 @@ func (q *Queries) GetAllWithTxByWalletID(ctx context.Context, walletID uuid.UUID
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.BlockReasons,
+			&i.NextRefundReminderAt,
 			&i.TxHash,
 			&i.Amount,
 			&i.AmountUsd,
@@ -107,7 +210,7 @@ func (q *Queries) GetBlockReasonsByTransactionID(ctx context.Context, transactio
 }
 
 const getByTransactionID = `-- name: GetByTransactionID :one
-SELECT id, user_id, store_id, transaction_id, aml_check_id, wallet_id, risk_level, score, created_at, updated_at, block_reasons
+SELECT id, user_id, store_id, transaction_id, aml_check_id, wallet_id, risk_level, score, created_at, updated_at, block_reasons, next_refund_reminder_at
 FROM blocked_transactions
 WHERE transaction_id = $1
 `
@@ -127,12 +230,13 @@ func (q *Queries) GetByTransactionID(ctx context.Context, transactionID uuid.UUI
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.BlockReasons,
+		&i.NextRefundReminderAt,
 	)
 	return &i, err
 }
 
 const getUnclaimedByWalletID = `-- name: GetUnclaimedByWalletID :many
-SELECT bt.id, bt.user_id, bt.store_id, bt.transaction_id, bt.aml_check_id, bt.wallet_id, bt.risk_level, bt.score, bt.created_at, bt.updated_at, bt.block_reasons,
+SELECT bt.id, bt.user_id, bt.store_id, bt.transaction_id, bt.aml_check_id, bt.wallet_id, bt.risk_level, bt.score, bt.created_at, bt.updated_at, bt.block_reasons, bt.next_refund_reminder_at,
        t.tx_hash,
        t.amount,
        t.amount_usd,
@@ -154,25 +258,26 @@ ORDER BY bt.created_at DESC
 `
 
 type GetUnclaimedByWalletIDRow struct {
-	ID            uuid.UUID              `db:"id" json:"id"`
-	UserID        uuid.UUID              `db:"user_id" json:"user_id"`
-	StoreID       uuid.UUID              `db:"store_id" json:"store_id"`
-	TransactionID uuid.UUID              `db:"transaction_id" json:"transaction_id"`
-	AmlCheckID    uuid.UUID              `db:"aml_check_id" json:"aml_check_id"`
-	WalletID      uuid.UUID              `db:"wallet_id" json:"wallet_id"`
-	RiskLevel     string                 `db:"risk_level" json:"risk_level"`
-	Score         decimal.Decimal        `db:"score" json:"score"`
-	CreatedAt     pgtype.Timestamp       `db:"created_at" json:"created_at"`
-	UpdatedAt     pgtype.Timestamp       `db:"updated_at" json:"updated_at"`
-	BlockReasons  models.AmlBlockReasons `db:"block_reasons" json:"block_reasons"`
-	TxHash        string                 `db:"tx_hash" json:"tx_hash"`
-	Amount        decimal.Decimal        `db:"amount" json:"amount"`
-	AmountUsd     decimal.NullDecimal    `db:"amount_usd" json:"amount_usd"`
-	CurrencyID    string                 `db:"currency_id" json:"currency_id"`
-	CurrencyCode  string                 `db:"currency_code" json:"currency_code"`
-	Blockchain    models.Blockchain      `db:"blockchain" json:"blockchain"`
-	FromAddress   string                 `db:"from_address" json:"from_address"`
-	ToAddress     string                 `db:"to_address" json:"to_address"`
+	ID                   uuid.UUID              `db:"id" json:"id"`
+	UserID               uuid.UUID              `db:"user_id" json:"user_id"`
+	StoreID              uuid.UUID              `db:"store_id" json:"store_id"`
+	TransactionID        uuid.UUID              `db:"transaction_id" json:"transaction_id"`
+	AmlCheckID           uuid.UUID              `db:"aml_check_id" json:"aml_check_id"`
+	WalletID             uuid.UUID              `db:"wallet_id" json:"wallet_id"`
+	RiskLevel            string                 `db:"risk_level" json:"risk_level"`
+	Score                decimal.Decimal        `db:"score" json:"score"`
+	CreatedAt            pgtype.Timestamp       `db:"created_at" json:"created_at"`
+	UpdatedAt            pgtype.Timestamp       `db:"updated_at" json:"updated_at"`
+	BlockReasons         models.AmlBlockReasons `db:"block_reasons" json:"block_reasons"`
+	NextRefundReminderAt pgtype.Timestamp       `db:"next_refund_reminder_at" json:"next_refund_reminder_at"`
+	TxHash               string                 `db:"tx_hash" json:"tx_hash"`
+	Amount               decimal.Decimal        `db:"amount" json:"amount"`
+	AmountUsd            decimal.NullDecimal    `db:"amount_usd" json:"amount_usd"`
+	CurrencyID           string                 `db:"currency_id" json:"currency_id"`
+	CurrencyCode         string                 `db:"currency_code" json:"currency_code"`
+	Blockchain           models.Blockchain      `db:"blockchain" json:"blockchain"`
+	FromAddress          string                 `db:"from_address" json:"from_address"`
+	ToAddress            string                 `db:"to_address" json:"to_address"`
 }
 
 func (q *Queries) GetUnclaimedByWalletID(ctx context.Context, walletID uuid.UUID) ([]*GetUnclaimedByWalletIDRow, error) {
@@ -196,6 +301,7 @@ func (q *Queries) GetUnclaimedByWalletID(ctx context.Context, walletID uuid.UUID
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.BlockReasons,
+			&i.NextRefundReminderAt,
 			&i.TxHash,
 			&i.Amount,
 			&i.AmountUsd,
