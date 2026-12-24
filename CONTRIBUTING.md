@@ -139,6 +139,10 @@ sql/               Migrations, codegen
 # Run all tests
 make test
 
+# Run also the tests against live services: they need a running dv-processing and
+# exchange API keys set in the test files, and can move real funds
+make test-integration
+
 # Run specific package
 go test ./internal/service/package
 

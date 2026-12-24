@@ -374,6 +374,35 @@ type DepositAMLBlockedNotificationData struct {
 	BlockedTransactionID string                  `json:"blocked_transaction_id"`
 }
 
+// AMLRefundNotificationData reminds the payer to request a refund of a blocked deposit
+type AMLRefundNotificationData struct {
+	Email           string                  `json:"email"`
+	Language        string                  `json:"language"`
+	UsdAmount       string                  `json:"usd_amount"`
+	TokenSymbol     string                  `json:"token_symbol"`
+	Blockchain      string                  `json:"blockchain"`
+	BlockchainName  string                  `json:"blockchain_name"`
+	PaymentDate     string                  `json:"payment_date"`
+	Timezone        string                  `json:"timezone"`
+	TransactionHash string                  `json:"transaction_hash"`
+	RiskLevel       string                  `json:"risk_level"`
+	BlockReasons    []DepositAMLBlockReason `json:"block_reasons"`
+	// RefundURL is empty when the payment form domain is not set, the email has a text instead of the button then
+	RefundURL            string `json:"refund_url"`
+	StorageDays          string `json:"storage_days"`
+	DaysLeft             string `json:"days_left"`
+	BlockedTransactionID string `json:"blocked_transaction_id"`
+}
+
+func (d *AMLRefundNotificationData) Encode() ([]byte, error) {
+	buf := new(bytes.Buffer)
+	if err := json.NewEncoder(buf).Encode(d); err != nil {
+		return nil, err
+	}
+
+	return buf.Bytes(), nil
+}
+
 type DepositAMLBlockReason struct {
 	RiskType    string `json:"risk_type"`
 	SignalLabel string `json:"signal_label"`

@@ -25,6 +25,11 @@ func (s *Service) CreateStoreSettings(ctx context.Context, store *models.Store, 
 			Value: setting.FlagValueEnabled,
 			Model: store,
 		},
+		{
+			Name:  setting.AMLRefundNotification,
+			Value: setting.FlagValueEnabled,
+			Model: store,
+		},
 	}
 
 	for _, sDTO := range settings {

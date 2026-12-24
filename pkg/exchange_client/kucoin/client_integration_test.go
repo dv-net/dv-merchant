@@ -1,8 +1,9 @@
+//go:build integration
+
 package kucoin
 
 import (
 	"net/url"
-	"os"
 	"testing"
 
 	"github.com/dv-net/dv-merchant/pkg/exchange_client/kucoin/requests"
@@ -13,9 +14,6 @@ import (
 )
 
 func Test_Account(t *testing.T) {
-	if os.Getenv("CI") == "true" {
-		t.Skip("Requires API keys, which are not available in CI")
-	}
 	bURL, err := url.Parse("https://api.kucoin.com")
 	require.NoError(t, err)
 	client := NewBaseClient(&ClientOptions{

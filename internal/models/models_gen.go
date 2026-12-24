@@ -76,17 +76,18 @@ type AmlUserKey struct {
 } // @name AmlUserKey
 
 type BlockedTransaction struct {
-	ID            uuid.UUID        `db:"id" json:"id"`
-	UserID        uuid.UUID        `db:"user_id" json:"user_id"`
-	StoreID       uuid.UUID        `db:"store_id" json:"store_id"`
-	TransactionID uuid.UUID        `db:"transaction_id" json:"transaction_id"`
-	AmlCheckID    uuid.UUID        `db:"aml_check_id" json:"aml_check_id"`
-	WalletID      uuid.UUID        `db:"wallet_id" json:"wallet_id"`
-	RiskLevel     string           `db:"risk_level" json:"risk_level"`
-	Score         decimal.Decimal  `db:"score" json:"score"`
-	CreatedAt     pgtype.Timestamp `db:"created_at" json:"created_at"`
-	UpdatedAt     pgtype.Timestamp `db:"updated_at" json:"updated_at"`
-	BlockReasons  AmlBlockReasons  `db:"block_reasons" json:"block_reasons"`
+	ID                   uuid.UUID        `db:"id" json:"id"`
+	UserID               uuid.UUID        `db:"user_id" json:"user_id"`
+	StoreID              uuid.UUID        `db:"store_id" json:"store_id"`
+	TransactionID        uuid.UUID        `db:"transaction_id" json:"transaction_id"`
+	AmlCheckID           uuid.UUID        `db:"aml_check_id" json:"aml_check_id"`
+	WalletID             uuid.UUID        `db:"wallet_id" json:"wallet_id"`
+	RiskLevel            string           `db:"risk_level" json:"risk_level"`
+	Score                decimal.Decimal  `db:"score" json:"score"`
+	CreatedAt            pgtype.Timestamp `db:"created_at" json:"created_at"`
+	UpdatedAt            pgtype.Timestamp `db:"updated_at" json:"updated_at"`
+	BlockReasons         AmlBlockReasons  `db:"block_reasons" json:"block_reasons"`
+	NextRefundReminderAt pgtype.Timestamp `db:"next_refund_reminder_at" json:"next_refund_reminder_at"`
 } // @name BlockedTransaction
 
 type Currency struct {

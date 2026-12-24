@@ -417,23 +417,6 @@ func (svc *Service) handleDepositAMLBlocked(_ context.Context, email string, enc
 		return nil, fmt.Errorf("parse deposit aml blocked payload: %w", err)
 	}
 
-	reasons := make([]templater.DepositAMLBlockReasonView, 0, len(pBody.BlockReasons))
-	for _, r := range pBody.BlockReasons {
-		view := templater.DepositAMLBlockReasonView{Value: r.Value}
-		switch r.RiskType {
-		case constants.AmlRiskTypeTotalScore:
-			view.IsTotalRiskScore = true
-		case constants.AmlRiskTypeSumOfSignals:
-			view.IsSumOfSignals = true
-		case constants.AmlRiskTypeRiskLevel:
-			view.IsRiskLevel = true
-		default:
-			view.IsSignal = true
-			view.SignalLabel = r.SignalLabel
-		}
-		reasons = append(reasons, view)
-	}
-
 	emailParams := &templater.DepositAMLBlockedPayload{
 		BasePayload: templater.BasePayload{
 			UserEmail: email,
@@ -449,11 +432,66 @@ func (svc *Service) handleDepositAMLBlocked(_ context.Context, email string, enc
 		ToAddress:            pBody.ToAddress,
 		RiskLevel:            pBody.RiskLevel,
 		RiskScore:            pBody.RiskScore,
-		BlockReasons:         reasons,
+		BlockReasons:         blockReasonViews(pBody.BlockReasons),
 		BlockedTransactionID: pBody.BlockedTransactionID,
 	}
 
 	body, err := svc.templateSvc.AssembleEmail(emailParams)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create email template: %w", err)
+	}
+
+	bodyBytes := body.Bytes()
+	err = svc.mailerClient.Send(svc.mailerSettings.MailerSender, []string{email}, bytes.NewBuffer(bodyBytes))
+	return bodyBytes, err
+}
+
+// blockReasonViews prepares the block reasons for the email templates
+func blockReasonViews(blockReasons []notify.DepositAMLBlockReason) []templater.DepositAMLBlockReasonView {
+	reasons := make([]templater.DepositAMLBlockReasonView, 0, len(blockReasons))
+	for _, r := range blockReasons {
+		view := templater.DepositAMLBlockReasonView{Value: r.Value}
+		switch r.RiskType {
+		case constants.AmlRiskTypeTotalScore:
+			view.IsTotalRiskScore = true
+		case constants.AmlRiskTypeSumOfSignals:
+			view.IsSumOfSignals = true
+		case constants.AmlRiskTypeRiskLevel:
+			view.IsRiskLevel = true
+		default:
+			view.IsSignal = true
+			view.SignalLabel = r.SignalLabel
+		}
+		reasons = append(reasons, view)
+	}
+
+	return reasons
+}
+
+func (svc *Service) handleAMLRefund(_ context.Context, email string, encodedVariables []byte) ([]byte, error) {
+	pBody, err := notify.ParseNotificationBody[notify.AMLRefundNotificationData](encodedVariables)
+	if err != nil {
+		return nil, fmt.Errorf("parse aml refund payload: %w", err)
+	}
+
+	body, err := svc.templateSvc.AssembleEmail(&templater.AMLRefundPayload{
+		BasePayload: templater.BasePayload{
+			UserEmail: email,
+			Language:  pBody.Language,
+		},
+		UsdAmount:       pBody.UsdAmount,
+		TokenSymbol:     pBody.TokenSymbol,
+		Blockchain:      pBody.Blockchain,
+		BlockchainName:  pBody.BlockchainName,
+		PaymentDate:     pBody.PaymentDate,
+		Timezone:        pBody.Timezone,
+		TransactionHash: pBody.TransactionHash,
+		RiskLevel:       pBody.RiskLevel,
+		BlockReasons:    blockReasonViews(pBody.BlockReasons),
+		RefundURL:       pBody.RefundURL,
+		StorageDays:     pBody.StorageDays,
+		DaysLeft:        pBody.DaysLeft,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create email template: %w", err)
 	}

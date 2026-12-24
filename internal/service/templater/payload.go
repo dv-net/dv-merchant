@@ -4,6 +4,8 @@ package templater
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"strings"
 
 	"github.com/shopspring/decimal"
 )
@@ -26,6 +28,7 @@ var validPartials = map[string]struct{}{
 	UserCryptoReceiptPartialName:              {},
 	RefundVerificationCodePartialName:         {},
 	DepositAMLBlockedPartialName:              {},
+	AMLRefundPartialName:                      {},
 }
 
 const (
@@ -46,6 +49,7 @@ const (
 	UserCryptoReceiptPartialName              = "user_crypto_receipt"
 	RefundVerificationCodePartialName         = "refund_verification_code"
 	DepositAMLBlockedPartialName              = "deposit_aml_blocked"
+	AMLRefundPartialName                      = "aml_refund"
 )
 
 type IEmailPayload interface {
@@ -69,6 +73,7 @@ var (
 	_ IEmailPayload = (*UserCryptoReceiptPayload)(nil)
 	_ IEmailPayload = (*RefundVerificationCode)(nil)
 	_ IEmailPayload = (*DepositAMLBlockedPayload)(nil)
+	_ IEmailPayload = (*AMLRefundPayload)(nil)
 )
 
 type BasePayload struct {
@@ -664,8 +669,12 @@ type DepositAMLBlockedPayload struct {
 
 // RiskLevelText is the localized risk level of the check
 func (o DepositAMLBlockedPayload) RiskLevelText() string {
-	levels := o.DepositAMLBlocked.RiskLevels
-	switch o.RiskLevel {
+	return o.DepositAMLBlocked.riskLevelText(o.RiskLevel)
+}
+
+func (o DepositAMLBlockedI18N) riskLevelText(riskLevel string) string {
+	levels := o.RiskLevels
+	switch riskLevel {
 	case "none":
 		return levels.None
 	case "low":
@@ -703,3 +712,95 @@ func (o *DepositAMLBlockedPayload) GetSubject() string   { return o.DepositAMLBl
 func (o *DepositAMLBlockedPayload) GetUserEmail() string { return o.UserEmail }
 func (o *DepositAMLBlockedPayload) GetLanguage() string  { return o.Language }
 func (o *DepositAMLBlockedPayload) GetName() string      { return DepositAMLBlockedPartialName }
+
+// AMLRefundI18N is the nested i18n structure of the AML refund reminder email
+type AMLRefundI18N struct {
+	Email struct {
+		Title   string `json:"title"`
+		Subject string `json:"subject"`
+	} `json:"email"`
+	TitlePrefix     string `json:"title_prefix"`
+	TitleSuffix     string `json:"title_suffix"`
+	Message         string `json:"message"`
+	InfoTitle       string `json:"info_title"`
+	AmountLabel     string `json:"amount_label"`
+	CurrencyLabel   string `json:"currency_label"`
+	DateLabel       string `json:"date_label"`
+	HashLabel       string `json:"hash_label"`
+	ReasonLabel     string `json:"reason_label"`
+	StatusLabel     string `json:"status_label"`
+	StatusValue     string `json:"status_value"`
+	RefundButton    string `json:"refund_button"`
+	PaymentFormNote string `json:"payment_form_note"`
+	StorageNote     string `json:"storage_note"`
+}
+
+type AMLRefundPayload struct {
+	BasePayload
+
+	// i18n nested structures (populated from localization files), the block reasons
+	// have the same labels as in the AML blocked deposit email
+	AMLRefund         AMLRefundI18N         `json:"aml_refund"`
+	DepositAMLBlocked DepositAMLBlockedI18N `json:"deposit_aml_blocked"`
+
+	// Runtime data fields
+	UsdAmount       string                      `json:"usd_amount"`
+	TokenSymbol     string                      `json:"token_symbol"`
+	Blockchain      string                      `json:"blockchain"`
+	BlockchainName  string                      `json:"blockchain_name"`
+	PaymentDate     string                      `json:"payment_date"`
+	Timezone        string                      `json:"timezone"`
+	TransactionHash string                      `json:"transaction_hash"`
+	RiskLevel       string                      `json:"risk_level"`
+	BlockReasons    []DepositAMLBlockReasonView `json:"block_reasons"`
+	RefundURL       string                      `json:"refund_url"`
+	StorageDays     string                      `json:"storage_days"`
+	DaysLeft        string                      `json:"days_left"`
+}
+
+// BlockReason is the localized list of the block reasons in one line
+func (o AMLRefundPayload) BlockReason() string {
+	labels := o.DepositAMLBlocked.Reasons
+	riskLevel := fmt.Sprintf("%s: %s", labels.RiskLevel, o.DepositAMLBlocked.riskLevelText(o.RiskLevel))
+
+	reasons := make([]string, 0, len(o.BlockReasons))
+	for _, r := range o.BlockReasons {
+		label := r.SignalLabel
+		switch {
+		case r.IsRiskLevel:
+			// the value is a level rank, it means nothing to the payer
+			reasons = append(reasons, riskLevel)
+			continue
+		case r.IsTotalRiskScore:
+			label = labels.TotalRiskScore
+		case r.IsSumOfSignals:
+			label = labels.SumOfSignals
+		case label == "":
+			label = labels.UnknownSignal
+		}
+		reasons = append(reasons, fmt.Sprintf("%s (%s)", label, r.Value))
+	}
+	if len(reasons) == 0 {
+		return riskLevel
+	}
+
+	return strings.Join(reasons, ", ")
+}
+
+// EmailTitle is the <title> of the email, see the head partial
+func (o AMLRefundPayload) EmailTitle() string {
+	return o.AMLRefund.Email.Title
+}
+
+func (o *AMLRefundPayload) GetPayload() []byte {
+	b := new(bytes.Buffer)
+	if err := json.NewEncoder(b).Encode(o); err != nil {
+		return b.Bytes()
+	}
+	return b.Bytes()
+}
+
+func (o *AMLRefundPayload) GetSubject() string   { return o.AMLRefund.Email.Subject }
+func (o *AMLRefundPayload) GetUserEmail() string { return o.UserEmail }
+func (o *AMLRefundPayload) GetLanguage() string  { return o.Language }
+func (o *AMLRefundPayload) GetName() string      { return AMLRefundPartialName }

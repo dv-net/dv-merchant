@@ -2396,7 +2396,8 @@ const docTemplate = `{
                                 "user_test_email",
                                 "user_crypto_receipt",
                                 "refund_verification_code",
-                                "deposit_aml_blocked"
+                                "deposit_aml_blocked",
+                                "aml_refund"
                             ],
                             "type": "string"
                         },
@@ -16622,7 +16623,8 @@ const docTemplate = `{
                 "user_test_email",
                 "user_crypto_receipt",
                 "refund_verification_code",
-                "deposit_aml_blocked"
+                "deposit_aml_blocked",
+                "aml_refund"
             ],
             "x-enum-varnames": [
                 "NotificationTypeUserVerification",
@@ -16641,7 +16643,8 @@ const docTemplate = `{
                 "NotificationTypeUserTestEmail",
                 "NotificationTypeUserCryptoReceipt",
                 "NotificationTypeRefundVerificationCode",
-                "NotificationTypeDepositAMLBlocked"
+                "NotificationTypeDepositAMLBlocked",
+                "NotificationTypeAMLRefund"
             ]
         },
         "NotificationTypeListResponse": {

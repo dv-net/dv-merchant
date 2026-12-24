@@ -1,9 +1,10 @@
+//go:build integration
+
 package clients_test
 
 import (
 	"context"
 	"net/url"
-	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -14,9 +15,6 @@ import (
 )
 
 func Test_BitGetBaseClient(t *testing.T) {
-	if os.Getenv("CI") == "true" {
-		t.Skip("Requires API keys, which are not available in CI")
-	}
 	bu, err := url.Parse("https://api.bitget.com")
 	require.NoError(t, err)
 	require.NotNil(t, bu)
