@@ -17,7 +17,7 @@ import (
 // estimateRefund returns the expected result of a refund of the store's blocked transaction. Nothing is created.
 //
 //	@Summary		Estimate a refund of a blocked transaction
-//	@Description	Returns the estimated network fee and the amount to receive for a refund of a blocked transaction of the store. code_required is true when the address is not a sender of the deposit: send a confirmation code to the wallet email (send-code) and pass it on the refund creation. The fee is an estimate and may change by the time of sending
+//	@Description	Returns the estimated network fee and the amount to receive for a refund of a blocked transaction of the store. code_required is true when the address is not a sender of the deposit: send a confirmation code to the wallet email (send-code) and pass it on the refund creation. estimated_fee_usd and fee_shortage_usd are the network fee and the native-coin shortage in USD at the store rate; each is null when that amount is absent or a non-zero amount has no rate, and 0 when the amount is zero. The fee is an estimate and may change by the time of sending
 //	@Tags			Refund
 //	@Accept			json
 //	@Produce		json

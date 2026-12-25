@@ -2,11 +2,13 @@ package notification_sender
 
 import (
 	"context"
+	"errors"
 
 	"github.com/dv-net/dv-merchant/internal/models"
 	"github.com/dv-net/dv-merchant/internal/service/notify"
 	"github.com/dv-net/dv-merchant/internal/service/setting"
 	"github.com/dv-net/dv-merchant/pkg/logger"
+	"github.com/dv-net/dv-merchant/pkg/notification_gateway"
 )
 
 type Service struct {
@@ -36,6 +38,10 @@ func New(log logger.Logger, drivers map[models.DeliveryChannel]IInternalSender, 
 }
 
 func (svc *Service) Send(ctx context.Context, queue models.NotificationSendQueue) notify.SendResult {
+	if queue.Channel != models.EmailDeliveryChannel {
+		return svc.sendInternal(ctx, queue)
+	}
+
 	sender := setting.NotificationSenderInternal
 	senderSetting, err := svc.settingsSvc.GetRootSetting(ctx, setting.NotificationSender)
 	if err == nil && senderSetting != nil {
@@ -47,9 +53,10 @@ func (svc *Service) Send(ctx context.Context, queue models.NotificationSendQueue
 		return svc.sendInternal(ctx, queue)
 	case setting.NotificationSenderDVNet:
 		if err = svc.externalSender.Send(ctx, queue); err != nil {
-			svc.logger.Errorw("send external notification failed", "error", err)
+			svc.logExternalSendError(err)
+			return notify.SendResult{IsExternal: true}
 		}
-		return notify.SendResult{IsExternal: true}
+		return notify.SendResult{IsExternal: true, IsSuccess: true}
 	default:
 		svc.logger.Warnw("unsupported notification sender setting", "value", sender)
 		return notify.SendResult{}
@@ -69,4 +76,17 @@ func (svc *Service) sendInternal(ctx context.Context, queue models.NotificationS
 	}
 
 	return sendRes
+}
+
+// logExternalSendError records gateway failures without the response body.
+func (svc *Service) logExternalSendError(err error) {
+	var failed *notification_gateway.StatusError
+	if errors.As(err, &failed) {
+		svc.logger.Errorw("send external notification failed",
+			"status", failed.Status,
+			"url", failed.URL,
+		)
+		return
+	}
+	svc.logger.Errorw("send external notification failed", "error", err)
 }

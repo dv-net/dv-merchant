@@ -189,12 +189,9 @@ func filterKucoinResponse(r *KucoinResponse, currencyFilter CurrencyFilter, out 
 	for _, symbol := range r.Data.Ticker {
 		if s, ok := currencyFilter.symbols[removeDashFromSymbol(symbol.Symbol)]; ok {
 			floatValue, err := strconv.ParseFloat(symbol.Last, 64)
-			if err != nil {
-				return fmt.Errorf("failed to parse Last for symbol %s: %w", symbol.Symbol, err)
-			}
-
-			if floatValue <= 0 {
-				return fmt.Errorf("invalid Last price for symbol %s: %f", symbol.Symbol, floatValue)
+			// a delisted pair has no price: skip it, the other rates are still needed
+			if err != nil || floatValue <= 0 {
+				continue
 			}
 
 			out <- ExRate{

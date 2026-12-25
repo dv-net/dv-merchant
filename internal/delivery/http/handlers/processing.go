@@ -17,7 +17,7 @@ import (
 	"github.com/dv-net/dv-merchant/internal/delivery/middleware"
 	"github.com/dv-net/dv-merchant/internal/models"
 	"github.com/dv-net/dv-merchant/internal/service/callback"
-	_ "github.com/dv-net/dv-merchant/internal/service/processing" // Used by swaggo
+	"github.com/dv-net/dv-merchant/internal/service/processing"
 	"github.com/dv-net/dv-merchant/internal/service/setting"
 	"github.com/dv-net/dv-merchant/internal/service/wallet"
 	"github.com/dv-net/dv-merchant/internal/tools/apierror"
@@ -54,6 +54,10 @@ func (h *Handler) processingCallback(c fiber.Ctx) error {
 			responseKeySuccess: true,
 			"request_id":       statusCheckRequest.RequestID,
 		})
+	}
+
+	if err == nil && statusCheckRequest.Kind == models.WebhookKindBalanceChange {
+		return h.balanceChangeCallback(c)
 	}
 
 	// request binding
@@ -171,6 +175,29 @@ func (h *Handler) processingCallback(c fiber.Ctx) error {
 	})
 }
 
+// balanceChangeCallback handles a change of the native balance of a hot wallet
+func (h *Handler) balanceChangeCallback(c fiber.Ctx) error {
+	req := processing_request.BalanceChangeWebhook{}
+	if err := c.Bind().Body(&req); err != nil {
+		return err
+	}
+
+	currency, err := h.services.CurrencyService.GetCurrencyByBlockchainAndContract(c.Context(), req.Blockchain, req.ContractAddress)
+	if err != nil {
+		h.logger.Errorw("failed to fetch currency in balance change callback", "error", err)
+		return apierror.New().AddError(err).SetHttpCode(fiber.StatusBadRequest)
+	}
+
+	if err := h.services.CallbackService.HandleBalanceChangeCallback(c.Context(), req, currency); err != nil {
+		h.logger.Errorw("failed to save balance change", "tx_hash", req.Hash, "address", req.Address, "error", err)
+		return apierror.New().AddError(err).SetHttpCode(fiber.StatusBadRequest)
+	}
+
+	return c.Status(fiber.StatusAccepted).JSON(fiber.Map{
+		responseKeySuccess: true,
+	})
+}
+
 // initProcessing is a function to register backend in processing
 //
 //	@Summary		Register in processing
@@ -239,7 +266,8 @@ func (h *Handler) initProcessing(c fiber.Ctx) error {
 
 	settings, err := h.services.ProcessingClientService.CreateClient(c.Context(), baseURL+callbackURL, &backendIP, &req.MerchantDomain)
 	if err != nil {
-		pError := fmt.Errorf("creating processing client")
+		h.logger.Errorw("create processing client", "error", err)
+		pError := fmt.Errorf("creating processing client: %w", err)
 		return apierror.New().SetHttpCode(fiber.StatusBadRequest).AddError(pError)
 	}
 
@@ -252,14 +280,60 @@ func (h *Handler) initProcessing(c fiber.Ctx) error {
 	return c.JSON(response.OkByData(res))
 }
 
+// ownerCreatorRoles may create their own processing owner: the root user and users who
+// signed up themselves (auth/register). Invited support and finance managers work in the
+// stores of another user and have no owner of their own.
+var ownerCreatorRoles = []models.UserRole{models.UserRoleRoot, models.UserRoleDefault}
+
+// generateOwnerMnemonic generates the mnemonic of the root user
+//
+//	@Summary		Generate the mnemonic of the user's processing owner
+//	@Description	Generates the mnemonic of the user's processing owner (root or user role) and seals it for dv-signer.
+//	@Description	The words are returned once: the user writes them down and confirms with register-owner
+//	@Description	(check_words at check_positions). A new call replaces the previous mnemonic.
+//	@Tags			Processing
+//	@Produce		json
+//	@Success		200	{object}	response.Result[processing_response.OwnerMnemonicResponse]
+//	@Failure		400	{object}	apierror.Errors
+//	@Failure		401	{object}	apierror.Errors
+//	@Failure		403	{object}	apierror.Errors
+//	@Router			/v1/dv-admin/processing/owner-mnemonic [post]
+//	@Security		BearerAuth
+func (h *Handler) generateOwnerMnemonic(c fiber.Ctx) error {
+	rootUsr, err := loadAuthUser(c)
+	if err != nil {
+		return apierror.New().SetHttpCode(fiber.StatusBadRequest).AddError(err)
+	}
+	if rootUsr.ProcessingOwnerID.Valid {
+		return apierror.New().AddError(errors.New("root already registered in processing")).SetHttpCode(fiber.StatusBadRequest)
+	}
+
+	m, err := h.services.ProcessingOwnerService.GenerateOwnerMnemonic(c.Context(), rootUsr.ID, rootUsr.ID.String())
+	if err != nil {
+		return apierror.New().SetHttpCode(fiber.StatusBadRequest).AddError(err)
+	}
+
+	// the words must not stay in any cache
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	c.Set(fiber.HeaderPragma, "no-cache")
+	return c.JSON(response.OkByData(&processing_response.OwnerMnemonicResponse{
+		Words:               m.Words,
+		CheckPositions:      m.CheckPositions,
+		IdentityFingerprint: m.IdentityFingerprint,
+		ExpiresAt:           m.ExpiresAt,
+	}))
+}
+
 // registerOwner register owner in processing
 //
-//	@Summary		Register root user in processing
-//	@Description	Registers a root user in the processing system using provided mnemonic
+//	@Summary		Register the user in processing
+//	@Description	Registers the user (root or user role) in processing: either check_words, the words at the check positions
+//	@Description	of the mnemonic from owner-mnemonic, or mnemonic, a mnemonic the user brought. The mnemonic is
+//	@Description	sealed for dv-signer here; processing gets only the sealed blob.
 //	@Tags			Processing
 //	@Accept			json
 //	@Produce		json
-//	@Param			request	body		processing_request.MnemonicRequest	true	"Mnemonic to register root user"
+//	@Param			request	body		processing_request.MnemonicRequest	true	"Words to check or a mnemonic"
 //	@Success		200		{object}	response.Result[processing_response.OwnerProcessingResponse]
 //	@Failure		400		{object}	apierror.Errors
 //	@Failure		401		{object}	apierror.Errors
@@ -272,9 +346,6 @@ func (h *Handler) registerOwner(c fiber.Ctx) error {
 	if err := c.Bind().Body(req); err != nil {
 		return err
 	}
-	if !bip39.IsMnemonicValid(req.Mnemonic) {
-		return apierror.New().AddError(errors.New("invalid mnemonic")).SetHttpCode(fiber.StatusUnprocessableEntity)
-	}
 
 	rootUsr, err := loadAuthUser(c)
 	if err != nil {
@@ -285,7 +356,22 @@ func (h *Handler) registerOwner(c fiber.Ctx) error {
 		return apierror.New().AddError(errors.New("root already registered in processing")).SetHttpCode(fiber.StatusBadRequest)
 	}
 
-	pOwnerInfo, err := h.services.UserService.RegisterUserInProcessing(c.Context(), rootUsr, req.Mnemonic)
+	var pOwnerInfo *processing.RegisterOwnerInfo
+	if len(req.CheckWords) > 0 {
+		words := make(map[int]string, len(req.CheckWords))
+		for _, w := range req.CheckWords {
+			words[w.Position] = w.Word
+		}
+		pOwnerInfo, err = h.services.UserService.RegisterGeneratedUserInProcessing(c.Context(), rootUsr, words)
+		if errors.Is(err, processing.ErrOwnerCheckWords) || errors.Is(err, processing.ErrOwnerDraftNotFound) {
+			return apierror.New().SetHttpCode(fiber.StatusUnprocessableEntity).AddError(err)
+		}
+	} else {
+		if !bip39.IsMnemonicValid(strings.Join(strings.Fields(strings.ToLower(req.Mnemonic)), " ")) {
+			return apierror.New().AddError(errors.New("invalid mnemonic")).SetHttpCode(fiber.StatusUnprocessableEntity)
+		}
+		pOwnerInfo, err = h.services.UserService.RegisterUserInProcessing(c.Context(), rootUsr, req.Mnemonic)
+	}
 	if err != nil {
 		return apierror.New().SetHttpCode(fiber.StatusBadRequest).AddError(err)
 	}
@@ -491,8 +577,15 @@ func (h *Handler) initProcessingRoutes(v1 fiber.Router) {
 	)
 
 	processing.Post(
+		"/owner-mnemonic",
+		middleware.AuthMiddleware(h.services.AuthService),
+		middleware.CasbinMiddleware(h.services.PermissionService, ownerCreatorRoles),
+		h.generateOwnerMnemonic,
+	)
+	processing.Post(
 		"/register-owner",
 		middleware.AuthMiddleware(h.services.AuthService),
+		middleware.CasbinMiddleware(h.services.PermissionService, ownerCreatorRoles),
 		h.registerOwner,
 	)
 

@@ -206,9 +206,9 @@ func filterBitgetResponse(r *BitgetResponse, currencyFilter CurrencyFilter, out 
 
 	for _, symbol := range r.Data {
 		if s, ok := currencyFilter.symbols[strings.ToUpper(symbol.Symbol)]; ok {
-			// Validate price before processing
+			// a delisted pair has no price: skip it, the other rates are still needed
 			if symbol.AskPr <= 0 {
-				return fmt.Errorf("invalid AskPr for symbol %s: %f", symbol.Symbol, symbol.AskPr)
+				continue
 			}
 
 			askRounded := strconv.FormatFloat(roundToSixDecimalPlaces(symbol.AskPr), 'f', 6, 64)

@@ -4,7 +4,13 @@ FROM wallets
 WHERE deleted_at IS NULL
   AND store_id = $1
   AND store_external_id = $2
+ORDER BY created_at, id
 LIMIT 1;
+
+-- name: LockByStore :exec
+-- Serializes wallet creation for one store client until the transaction ends.
+SELECT pg_advisory_xact_lock(hashtextextended(
+    'wallets/' || sqlc.arg(store_id)::uuid::text || '/' || sqlc.arg(store_external_id)::text, 0));
 
 -- name: GetFullDataByID :one
 select sqlc.embed(w), sqlc.embed(st)

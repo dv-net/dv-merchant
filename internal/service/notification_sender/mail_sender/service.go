@@ -83,6 +83,7 @@ func New(ctx context.Context, log logger.Logger, eventListener event.IListener, 
 		models.NotificationTypeUserCryptoReceipt:              svc.handleUserCryptoReceipt,
 		models.NotificationTypeRefundVerificationCode:         svc.handleRefundVerificationCode,
 		models.NotificationTypeDepositAMLBlocked:              svc.handleDepositAMLBlocked,
+		models.NotificationTypeAMLRefund:                      svc.handleAMLRefund,
 	}
 
 	eventListener.Register(setting.MailerSettingsChanged, svc.handleMailerSettingsChanged)

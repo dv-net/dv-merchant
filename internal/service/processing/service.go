@@ -38,6 +38,8 @@ type IProcessingWallet interface {
 
 type IProcessingOwner interface {
 	CreateOwner(ctx context.Context, outerID string, mnemonic string) (*RegisterOwnerInfo, error)
+	GenerateOwnerMnemonic(ctx context.Context, userID uuid.UUID, externalID string) (*OwnerMnemonic, error)
+	RegisterGeneratedOwner(ctx context.Context, userID uuid.UUID, words map[int]string) (*RegisterOwnerInfo, error)
 	GetOwnerPrivateKeys(ctx context.Context, ownerID uuid.UUID, otp string) (*GetOwnerPrivateKeysData, error)
 	GetOwnerSeed(ctx context.Context, ownerID uuid.UUID, otp string) (*OwnerSeedData, error)
 	DisableTwoFactorAuth(ctx context.Context, ownerID uuid.UUID, otp string) error
@@ -88,6 +90,9 @@ type Service struct {
 	initialized     atomic.Bool
 	m               *metrics.PrometheusMetrics
 	appVersion      string
+
+	// drafts are generated owner mnemonics waiting for confirmation (owner_create.go)
+	drafts ownerDrafts
 }
 
 func New(
@@ -156,38 +161,6 @@ func (s *Service) CreateClient(ctx context.Context, callbackURL string, backendA
 	return s.ProcessingSettings(ctx)
 }
 
-func (s *Service) CreateOwner(ctx context.Context, externalID string, mnemonic string) (*RegisterOwnerInfo, error) {
-	if !s.Initialized() {
-		return nil, ErrServiceNotInitialized
-	}
-
-	pSetting, err := s.ProcessingSettings(ctx)
-	if err != nil {
-		return nil, err
-	}
-	createOwnerResp, err := s.processingService.Owner().Create(
-		ctx,
-		connect.NewRequest(&ownerv1.CreateRequest{
-			ClientId:   pSetting.ProcessingClientID,
-			ExternalId: externalID,
-			Mnemonic:   mnemonic,
-		}),
-	)
-
-	if createOwnerResp == nil {
-		return nil, err
-	}
-
-	ownerID, err := uuid.Parse(createOwnerResp.Msg.GetId())
-	if err != nil {
-		return nil, err
-	}
-
-	return &RegisterOwnerInfo{
-		OwnerID: ownerID,
-	}, err
-}
-
 func (s *Service) ChangeClient(ctx context.Context, id uuid.UUID, callbackURL string) error {
 	if !s.Initialized() {
 		return ErrServiceNotInitialized
@@ -254,15 +227,9 @@ func (s *Service) AttachOwnerColdWallets(ctx context.Context, params AttachOwner
 		return ErrServiceNotInitialized
 	}
 
-	blockchain, err := params.Blockchain.ToPb()
+	req, err := attachColdWalletsRequest(params)
 	if err != nil {
 		return err
-	}
-	req := &walletv1.AttachOwnerColdWalletsRequest{
-		OwnerId:    params.OwnerID.String(),
-		Blockchain: blockchain,
-		Addresses:  params.Addresses,
-		Totp:       params.TOTP,
 	}
 	_, err = s.processingService.Wallet().AttachOwnerColdWallets(
 		ctx,
@@ -270,6 +237,31 @@ func (s *Service) AttachOwnerColdWallets(ctx context.Context, params AttachOwner
 	)
 
 	return err
+}
+
+// attachColdWalletsRequest builds the request: one blockchain in the single blockchain
+// form, which processing before 0.10.0-RC02 understands too, several in items.
+func attachColdWalletsRequest(params AttachOwnerColdWalletsParams) (*walletv1.AttachOwnerColdWalletsRequest, error) {
+	req := &walletv1.AttachOwnerColdWalletsRequest{
+		OwnerId: params.OwnerID.String(),
+		Totp:    params.TOTP,
+	}
+	items := params.Items
+	if len(items) == 0 {
+		items = []ColdWalletsOfBlockchain{{Blockchain: params.Blockchain, Addresses: params.Addresses}}
+	}
+	for _, item := range items {
+		blockchain, err := item.Blockchain.ToPb()
+		if err != nil {
+			return nil, err
+		}
+		if len(items) == 1 {
+			req.Blockchain, req.Addresses = blockchain, item.Addresses
+			break
+		}
+		req.Items = append(req.Items, &walletv1.ColdWalletsOfBlockchain{Blockchain: blockchain, Addresses: item.Addresses})
+	}
+	return req, nil
 }
 
 func (s *Service) GetOwnerColdWallets(ctx context.Context, params GetOwnerColdWalletsParams) ([]BlockchainWalletsList, error) {

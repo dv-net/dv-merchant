@@ -28,6 +28,20 @@ type ProcessingWebhook struct {
 	Kind             models.WebhookKind       `json:"kind"`
 } //	@name	ProcessingWebhook
 
+// BalanceChangeWebhook is a change of the native balance of a hot wallet that no deposit reports.
+type BalanceChangeWebhook struct {
+	Kind             models.WebhookKind `json:"kind"`
+	Blockchain       models.Blockchain  `json:"blockchain" validate:"required"`
+	Hash             string             `json:"hash" validate:"required"`
+	NetworkCreatedAt time.Time          `json:"network_created_at"`
+	Address          string             `json:"address" validate:"required"`
+	ContractAddress  string             `json:"contract_address" validate:"required"`
+	// Amount is signed, Fee must not be subtracted from it
+	Amount     decimal.Decimal   `json:"amount"`
+	Fee        decimal.Decimal   `json:"fee"`
+	WalletType models.WalletType `json:"wallet_type"`
+} //	@name	BalanceChangeWebhook
+
 type TransferStatusWebhook struct {
 	Kind               models.WebhookKind           `json:"kind"`
 	Status             models.TransferStatus        `json:"status" `

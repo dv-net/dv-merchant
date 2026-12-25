@@ -21,6 +21,7 @@ import (
 
 	"github.com/dv-net/dv-merchant/internal/metrics"
 	"github.com/dv-net/dv-merchant/pkg/admin_gateway"
+	"github.com/dv-net/dv-merchant/pkg/notification_gateway"
 
 	"github.com/dv-net/dv-merchant/internal/cache"
 	"github.com/dv-net/dv-merchant/internal/config"
@@ -129,7 +130,8 @@ type Services struct {
 	AMLUserSettings               aml.IUserAmlSettings
 	AMLHistoryService             aml.IHistoryService
 	RefundService                 refund.IRefundService
-	RefundReconciler              *refund.Service
+	RefundReconciler              refund.IReconciler
+	RefundReminder                refund.IReminder
 }
 
 //nolint:funlen
@@ -204,7 +206,9 @@ func NewServices(
 
 	notificationDrivers[models.TelegramDeliveryChannel] = telegram_sender.NewService()
 
-	externalNotificationSender := external_sender.New(adminSvc, settingService)
+	cloudAccount := user.NewCloudAccount(conf, storage, permissionService, settingService, logger)
+	notificationGateway := notification_gateway.New(conf.NotificationGateway.BaseURL, logger, conf.Admin.LogStatus)
+	externalNotificationSender := external_sender.New(notificationGateway, cloudAccount)
 	notificationSender := notification_sender.New(logger, notificationDrivers, settingService, externalNotificationSender)
 	notificationService := notify.New(logger, storage, settingService, notificationSender, permissionService)
 
@@ -227,7 +231,7 @@ func NewServices(
 	storeService := store.New(storage, currencyService, logger, exrateService, walletService, notificationService, storeRateLimiter, conf.ExternalStoreLimits.Enabled, processingService, settingService)
 	txwebhookService := txwebhook.New(storage, logger, webhookService, amlService, eventListener, storeService)
 	otpSvc := otp.New(&otp.Config{TTL: time.Minute * 10}, tools.RandomCodeGenerator, storage.KeyValue())
-	userService := user.New(conf, storage, storeService, permissionService, processingService, notificationService, logger, settingService, adminSvc, otpSvc)
+	userService := user.New(cloudAccount, storeService, processingService, notificationService, adminSvc, otpSvc)
 
 	adminService := admin.New(conf, storage, logger, permissionService, userService, notificationService)
 
@@ -253,7 +257,7 @@ func NewServices(
 		return nil, err
 	}
 
-	refundService := refund.NewService(logger, storage, withdrawService, processingService, settingService, authService)
+	refundService := refund.NewService(logger, storage, withdrawService, processingService, settingService, authService, currConvService)
 	return &Services{
 		UserService:                   userService,
 		UserCredentialsService:        userService,
@@ -316,6 +320,7 @@ func NewServices(
 		AMLHistoryService:             amlService,
 		RefundService:                 refundService,
 		RefundReconciler:              refundService,
+		RefundReminder:                refund.NewReminder(logger, storage, settingService, conf.Refund.StorageDays),
 	}, nil
 }
 

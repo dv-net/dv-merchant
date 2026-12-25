@@ -219,7 +219,10 @@ where wallet_addresses.user_id = $1
                join transactions on transactions.id = blocked_transactions.transaction_id
       where blocked_transactions.user_id = $1
   )
-  and ($7::numeric is null or (amount * exchange_rate)::decimal >= $7::numeric)
+  -- flagged addresses are swept only to a for_flagged withdrawal address: without one they are skipped,
+  -- otherwise the largest flagged address is picked on every iteration and blocks the whole currency
+  and ($7::boolean or wallet_addresses.risk_flags = '[]'::jsonb)
+  and ($8::numeric is null or (amount * exchange_rate)::decimal >= $8::numeric)
 order by amount_usd desc
 limit 1
 `
@@ -231,6 +234,7 @@ type GetAddressForWithdrawalParams struct {
 	Blockchain   models.Blockchain `db:"blockchain" json:"blockchain"`
 	CurrencyIds  []string          `db:"currency_ids" json:"currency_ids"`
 	CurrencyRate []decimal.Decimal `db:"currency_rate" json:"currency_rate"`
+	AllowFlagged bool              `db:"allow_flagged" json:"allow_flagged"`
 	MinUsd       decimal.Decimal   `db:"min_usd" json:"min_usd"`
 }
 
@@ -277,6 +281,7 @@ func (q *Queries) GetAddressForWithdrawal(ctx context.Context, arg GetAddressFor
 		arg.Blockchain,
 		arg.CurrencyIds,
 		arg.CurrencyRate,
+		arg.AllowFlagged,
 		arg.MinUsd,
 	)
 	var i GetAddressForWithdrawalRow
@@ -499,10 +504,13 @@ from wallet_addresses
          join withdrawal_wallets on wallet_addresses.currency_id = withdrawal_wallets.currency_id
     and wallet_addresses.user_id = withdrawal_wallets.user_id
 where wallet_addresses.user_id = $1
-  and wallet_addresses.amount > withdrawal_wallets.withdrawal_min_balance
+  and wallet_addresses.amount > 0
+  -- min_balance and min_balance_usd are mutually exclusive: the unset one is NULL and must not filter out addresses
+  and (withdrawal_wallets.withdrawal_min_balance is null or
+       wallet_addresses.amount >= withdrawal_wallets.withdrawal_min_balance)
   and wallet_addresses.dirty = false
   and (withdrawal_wallets.withdrawal_min_balance_usd is null or
-       (wallet_addresses.amount * exchange_rate)::decimal > withdrawal_wallets.withdrawal_min_balance_usd::numeric)
+       (wallet_addresses.amount * exchange_rate)::decimal >= withdrawal_wallets.withdrawal_min_balance_usd::numeric)
   and wallet_addresses.address not in (select unnest(from_addresses)
                                        from transfers
                                        where user_id = $1
@@ -1008,6 +1016,31 @@ WHERE wa.currency_id = $2
 
 func (q *Queries) UpdateWalletBalance(ctx context.Context, address string, currencyID string) error {
 	_, err := q.db.Exec(ctx, updateWalletBalance, address, currencyID)
+	return err
+}
+
+const updateWalletBalanceByChanges = `-- name: UpdateWalletBalanceByChanges :exec
+UPDATE wallet_addresses wa
+SET amount     = GREATEST(
+        COALESCE((SELECT SUM(t.amount - t.fee)
+                  FROM transactions t
+                  WHERE t.type = 'deposit'
+                    AND t.to_address = $1
+                    AND t.currency_id = $2), 0)
+            + COALESCE((SELECT SUM(c.amount)
+                        FROM wallet_balance_changes c
+                        WHERE c.address = $1
+                          AND c.currency_id = $2), 0), 0)::numeric,
+    updated_at = now()
+WHERE wa.currency_id = $2
+  AND wa.address = $1
+`
+
+// The native balance of blockchains that report balance changes: deposits without their fees, which
+// are paid by the wallet, plus wallet_balance_changes. Transfers are already in the changes. A change
+// may come before an earlier deposit is confirmed, so the sum may be negative for a while.
+func (q *Queries) UpdateWalletBalanceByChanges(ctx context.Context, address string, currencyID string) error {
+	_, err := q.db.Exec(ctx, updateWalletBalanceByChanges, address, currencyID)
 	return err
 }
 

@@ -100,11 +100,22 @@ type CreateOwnerHotWalletParams struct {
 	LitecoinAddressType *LitecoinAddressType
 }
 
+// AttachOwnerColdWalletsParams replaces the cold wallets of the owner with one TOTP
+// code: of Blockchain (Addresses), or of every blockchain of Items. dv-signer accepts
+// a code once, so all changes of one user action go in one call; the blockchains of
+// Items must be of one family (all EVM blockchains are one, every other is its own).
 type AttachOwnerColdWalletsParams struct {
 	OwnerID    uuid.UUID
 	Blockchain models.Blockchain
 	Addresses  []string
+	Items      []ColdWalletsOfBlockchain
 	TOTP       string
+}
+
+// ColdWalletsOfBlockchain is the full new list of cold wallets of one blockchain.
+type ColdWalletsOfBlockchain struct {
+	Blockchain models.Blockchain
+	Addresses  []string
 }
 
 type GetOwnerColdWalletsParams struct {

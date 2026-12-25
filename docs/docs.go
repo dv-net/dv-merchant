@@ -1252,6 +1252,32 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/dv-admin/console/cloud-account/unlink": {
+            "post": {
+                "description": "Revokes this installation's identity session and drops the local cloud tokens. Other identity sessions stay active",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "DVnet"
+                ],
+                "summary": "Unlink the cloud account",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/JSONResponse-string"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/dv-admin/console/owner-data": {
             "get": {
                 "description": "Get system information about initialization, root user existence, registration status",
@@ -1271,6 +1297,32 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad request",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/dv-admin/console/top-up-addresses": {
+            "get": {
+                "description": "Reads the linked identity account wallet from the gateway. The list is not stored. Call this when the user is about to top up, not on the account card refresh",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "DVnet"
+                ],
+                "summary": "Get balance top-up addresses",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/JSONResponse-array_TopUpAddress"
+                        }
+                    },
+                    "400": {
+                        "description": "Account is not linked or the gateway did not answer",
                         "schema": {
                             "$ref": "#/definitions/APIErrors"
                         }
@@ -2344,7 +2396,8 @@ const docTemplate = `{
                                 "user_test_email",
                                 "user_crypto_receipt",
                                 "refund_verification_code",
-                                "deposit_aml_blocked"
+                                "deposit_aml_blocked",
+                                "aml_refund"
                             ],
                             "type": "string"
                         },
@@ -2544,6 +2597,18 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
                         "schema": {
                             "$ref": "#/definitions/APIErrors"
                         }
@@ -2881,6 +2946,49 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/dv-admin/processing/owner-mnemonic": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Generates the mnemonic of the user's processing owner (root or user role) and seals it for dv-signer.\nThe words are returned once: the user writes them down and confirms with register-owner\n(check_words at check_positions). A new call replaces the previous mnemonic.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Processing"
+                ],
+                "summary": "Generate the mnemonic of the user's processing owner",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/JSONResponse-OwnerMnemonicResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/dv-admin/processing/register-owner": {
             "post": {
                 "security": [
@@ -2888,7 +2996,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Registers a root user in the processing system using provided mnemonic",
+                "description": "Registers the user (root or user role) in processing: either check_words, the words at the check positions\nof the mnemonic from owner-mnemonic, or mnemonic, a mnemonic the user brought. The mnemonic is\nsealed for dv-signer here; processing gets only the sealed blob.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2898,15 +3006,15 @@ const docTemplate = `{
                 "tags": [
                     "Processing"
                 ],
-                "summary": "Register root user in processing",
+                "summary": "Register the user in processing",
                 "parameters": [
                     {
-                        "description": "Mnemonic to register root user",
+                        "description": "Words to check or a mnemonic",
                         "name": "request",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_dv-net_dv-merchant_internal_delivery_http_request_processing_request.MnemonicRequest"
+                            "$ref": "#/definitions/MnemonicRequest"
                         }
                     }
                 ],
@@ -8224,6 +8332,69 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/dv-admin/withdrawal-wallet/addresses": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Removes addresses of any withdrawal wallets of the user with one TOTP code.\nWallets of several chain families (EVM and Tron, ...) need dv-processing 0.10.0-RC04 and dv-signer 0.0.1-RC03 or later: with an older dv-signer such a request fails and nothing is removed.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "WithdrawalWallet"
+                ],
+                "summary": "Batch delete addresses of several withdrawal wallets",
+                "parameters": [
+                    {
+                        "description": "Addresses to delete",
+                        "name": "register",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/BatchDeleteWithdrawalAddressRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/JSONResponse-string"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad request",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
+                    },
+                    "404": {
+                        "description": "Address not found",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/dv-admin/withdrawal-wallet/{walletID}/addresses": {
             "delete": {
                 "security": [
@@ -10114,7 +10285,7 @@ const docTemplate = `{
                         "XApiKey": []
                     }
                 ],
-                "description": "Returns the estimated network fee and the amount to receive for a refund of a blocked transaction of the store. code_required is true when the address is not a sender of the deposit: send a confirmation code to the wallet email (send-code) and pass it on the refund creation. The fee is an estimate and may change by the time of sending",
+                "description": "Returns the estimated network fee and the amount to receive for a refund of a blocked transaction of the store. code_required is true when the address is not a sender of the deposit: send a confirmation code to the wallet email (send-code) and pass it on the refund creation. estimated_fee_usd and fee_shortage_usd are the network fee and the native-coin shortage in USD at the store rate; each is null when that amount is absent or a non-zero amount has no rate, and 0 when the amount is zero. The fee is an estimate and may change by the time of sending",
                 "consumes": [
                     "application/json"
                 ],
@@ -11239,39 +11410,6 @@ const docTemplate = `{
                 }
             }
         },
-        "/v1/public/mnemonic/generate": {
-            "get": {
-                "description": "Generate random mnemonic",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Mnemonic",
-                    "Public"
-                ],
-                "summary": "Generate random mnemonic",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Length of mnemonic, 12 or 24 words",
-                        "name": "length",
-                        "in": "query",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/JSONResponse-github_com_dv-net_dv-merchant_internal_delivery_http_responses_mnemonic_response_MnemonicResponse"
-                        }
-                    }
-                }
-            }
-        },
         "/v1/public/refund/blocked-transactions/{id}/claim": {
             "post": {
                 "description": "Creates a refund request for a blocked transaction belonging to the authenticated wallet",
@@ -11346,7 +11484,7 @@ const docTemplate = `{
         },
         "/v1/public/refund/blocked-transactions/{id}/estimate": {
             "post": {
-                "description": "Returns the estimated network fee and the amount to receive for a refund of a blocked transaction belonging to the authenticated wallet. The fee is an estimate and may change by the time of sending",
+                "description": "Returns the estimated network fee and the amount to receive for a refund of a blocked transaction belonging to the authenticated wallet. estimated_fee_usd and fee_shortage_usd are the network fee and the native-coin shortage in USD at the store rate; each is null when that amount is absent or a non-zero amount has no rate, and 0 when the amount is zero. The fee is an estimate and may change by the time of sending",
                 "consumes": [
                     "application/json"
                 ],
@@ -11934,7 +12072,7 @@ const docTemplate = `{
         },
         "/v1/public/wallet/{id}/blocked-transactions/{blocked_transaction_id}/refund-to-sender/estimate": {
             "post": {
-                "description": "Returns the estimated network fee and the amount to receive for a refund of a blocked transaction to the address it was sent from. The address must be one of the deposit senders. Available when the store owner allows refunds without the email verification",
+                "description": "Returns the estimated network fee and the amount to receive for a refund of a blocked transaction to the address it was sent from. The address must be one of the deposit senders. Available when the store owner allows refunds without the email verification. estimated_fee_usd and fee_shortage_usd are the network fee and the native-coin shortage in USD at the store rate; each is null when that amount is absent or a non-zero amount has no rate, and 0 when the amount is zero",
                 "consumes": [
                     "application/json"
                 ],
@@ -12815,6 +12953,24 @@ const docTemplate = `{
                 },
                 "updated_at": {
                     "type": "string"
+                }
+            }
+        },
+        "CheckWord": {
+            "type": "object",
+            "required": [
+                "position",
+                "word"
+            ],
+            "properties": {
+                "position": {
+                    "type": "integer",
+                    "maximum": 24,
+                    "minimum": 1
+                },
+                "word": {
+                    "type": "string",
+                    "maxLength": 16
                 }
             }
         },
@@ -13923,6 +14079,10 @@ const docTemplate = `{
                 "estimated_fee": {
                     "type": "string"
                 },
+                "estimated_fee_usd": {
+                    "description": "EstimatedFeeUSD is the network fee in USD at the store rate. Null when the fee is not estimated or a non-zero fee has no rate; zero when the fee is zero",
+                    "type": "string"
+                },
                 "fee_balance": {
                     "type": "string"
                 },
@@ -13936,6 +14096,10 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "fee_shortage": {
+                    "type": "string"
+                },
+                "fee_shortage_usd": {
+                    "description": "FeeShortageUSD is the native-coin shortage (fee minus the balance) in USD at the same rate. Null when the shortage is not reported or a non-zero shortage has no rate; zero when the shortage is zero",
                     "type": "string"
                 },
                 "from_address": {
@@ -15028,6 +15192,20 @@ const docTemplate = `{
                 }
             }
         },
+        "JSONResponse-OwnerMnemonicResponse": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/OwnerMnemonicResponse"
+                },
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
         "JSONResponse-OwnerProcessingResponse": {
             "type": "object",
             "properties": {
@@ -16036,6 +16214,23 @@ const docTemplate = `{
                 }
             }
         },
+        "JSONResponse-array_TopUpAddress": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/TopUpAddress"
+                    }
+                },
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
         "JSONResponse-array_UserNotificationResponse": {
             "type": "object",
             "properties": {
@@ -16158,20 +16353,6 @@ const docTemplate = `{
                 }
             }
         },
-        "JSONResponse-github_com_dv-net_dv-merchant_internal_delivery_http_responses_mnemonic_response_MnemonicResponse": {
-            "type": "object",
-            "properties": {
-                "code": {
-                    "type": "integer"
-                },
-                "data": {
-                    "$ref": "#/definitions/github_com_dv-net_dv-merchant_internal_delivery_http_responses_mnemonic_response.MnemonicResponse"
-                },
-                "message": {
-                    "type": "string"
-                }
-            }
-        },
         "JSONResponse-github_com_dv-net_dv-merchant_internal_storage_repos_repo_transactions_StatisticsRow": {
             "type": "object",
             "properties": {
@@ -16280,6 +16461,21 @@ const docTemplate = `{
             ],
             "properties": {
                 "address": {
+                    "type": "string"
+                }
+            }
+        },
+        "MnemonicRequest": {
+            "type": "object",
+            "properties": {
+                "check_words": {
+                    "type": "array",
+                    "maxItems": 24,
+                    "items": {
+                        "$ref": "#/definitions/CheckWord"
+                    }
+                },
+                "mnemonic": {
                     "type": "string"
                 }
             }
@@ -16427,7 +16623,8 @@ const docTemplate = `{
                 "user_test_email",
                 "user_crypto_receipt",
                 "refund_verification_code",
-                "deposit_aml_blocked"
+                "deposit_aml_blocked",
+                "aml_refund"
             ],
             "x-enum-varnames": [
                 "NotificationTypeUserVerification",
@@ -16446,7 +16643,8 @@ const docTemplate = `{
                 "NotificationTypeUserTestEmail",
                 "NotificationTypeUserCryptoReceipt",
                 "NotificationTypeRefundVerificationCode",
-                "NotificationTypeDepositAMLBlocked"
+                "NotificationTypeDepositAMLBlocked",
+                "NotificationTypeAMLRefund"
             ]
         },
         "NotificationTypeListResponse": {
@@ -16474,17 +16672,41 @@ const docTemplate = `{
                 "balance": {
                     "type": "number"
                 },
-                "is_authorized": {
-                    "type": "boolean"
-                },
                 "identity_uuid": {
                     "type": "string"
+                },
+                "is_authorized": {
+                    "type": "boolean"
                 },
                 "owner_id": {
                     "type": "string"
                 },
                 "telegram": {
                     "type": "string"
+                }
+            }
+        },
+        "OwnerMnemonicResponse": {
+            "type": "object",
+            "properties": {
+                "check_positions": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "identity_fingerprint": {
+                    "description": "IdentityFingerprint of the dv-signer the mnemonic is sealed for: the operator\ncompares it with the one printed by ` + "`" + `dv-signer admin init` + "`" + `.",
+                    "type": "string"
+                },
+                "words": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -16959,6 +17181,10 @@ const docTemplate = `{
                 "estimated_fee": {
                     "type": "string"
                 },
+                "estimated_fee_usd": {
+                    "description": "EstimatedFeeUSD is the network fee in USD at the store rate. Null when the fee is not estimated or a non-zero fee has no rate; zero when the fee is zero",
+                    "type": "string"
+                },
                 "fee_balance": {
                     "type": "string"
                 },
@@ -16972,6 +17198,10 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "fee_shortage": {
+                    "type": "string"
+                },
+                "fee_shortage_usd": {
+                    "description": "FeeShortageUSD is the native-coin shortage (fee minus the balance) in USD at the same rate. Null when the shortage is not reported or a non-zero shortage has no rate; zero when the shortage is zero",
                     "type": "string"
                 },
                 "requires_review": {
@@ -17986,7 +18216,8 @@ const docTemplate = `{
             ],
             "properties": {
                 "recipient": {
-                    "type": "string"
+                    "type": "string",
+                    "format": "email"
                 }
             }
         },
@@ -18037,6 +18268,20 @@ const docTemplate = `{
                     "$ref": "#/definitions/CurrencyIcon"
                 },
                 "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "TopUpAddress": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "blockchain": {
+                    "type": "string"
+                },
+                "currency_id": {
                     "type": "string"
                 }
             }
@@ -19287,17 +19532,6 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_dv-net_dv-merchant_internal_delivery_http_request_processing_request.MnemonicRequest": {
-            "type": "object",
-            "required": [
-                "mnemonic"
-            ],
-            "properties": {
-                "mnemonic": {
-                    "type": "string"
-                }
-            }
-        },
         "github_com_dv-net_dv-merchant_internal_delivery_http_request_processing_request.UpdateProcessingCallbackDomain": {
             "type": "object",
             "required": [
@@ -19508,14 +19742,6 @@ const docTemplate = `{
                     }
                 },
                 "process_id": {
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_dv-net_dv-merchant_internal_delivery_http_responses_mnemonic_response.MnemonicResponse": {
-            "type": "object",
-            "properties": {
-                "mnemonic": {
                     "type": "string"
                 }
             }

@@ -129,6 +129,101 @@ func TestCurrentUserRejectsBadUUID(t *testing.T) {
 	}
 }
 
+func TestRevokeSessionDeletesOnlyThatSession(t *testing.T) {
+	const sessionID = "33333333-3333-3333-3333-333333333333"
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		require.Equal(t, http.MethodDelete, r.Method)
+		require.Equal(t, "/user/oauth-sessions/"+sessionID, r.URL.Path)
+		require.Equal(t, "Bearer access-token", r.Header.Get("Authorization"))
+		body, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		require.Empty(t, body)
+		_, _ = w.Write([]byte(`{"success":true}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	err := New(srv.URL, 0).RevokeSession(context.Background(), "access-token", sessionID)
+	require.NoError(t, err)
+	require.Equal(t, 1, calls)
+}
+
+func TestRevokeSessionRejectsBadIDWithoutCalling(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatal("identity must not be called")
+	}))
+	t.Cleanup(srv.Close)
+
+	err := New(srv.URL, 0).RevokeSession(context.Background(), "access-token", "not-a-uuid")
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "access-token")
+}
+
+func TestRevokeSessionUnauthorizedOmitsToken(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"refresh_token":"do-not-keep"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	err := New(srv.URL, 0).RevokeSession(context.Background(), "access-token", "33333333-3333-3333-3333-333333333333")
+	var status *StatusError
+	require.ErrorAs(t, err, &status)
+	require.Equal(t, http.StatusUnauthorized, status.Status)
+	require.NotContains(t, err.Error(), "access-token")
+	require.NotContains(t, err.Error(), "do-not-keep")
+}
+
+func TestTopUpAddresses(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		want []TopUpAddress
+	}{
+		{
+			name: "filled",
+			body: `{"success":true,"data":[{"currency_id":"USDT.Tron","blockchain":"tron","address":"TAddress"}]}`,
+			want: []TopUpAddress{{CurrencyID: "USDT.Tron", Blockchain: "tron", Address: "TAddress"}},
+		},
+		{
+			name: "empty",
+			body: `{"success":true,"data":[]}`,
+			want: []TopUpAddress{},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.Equal(t, http.MethodGet, r.Method)
+				require.Equal(t, "/user/top-up-addresses", r.URL.Path)
+				require.Equal(t, "Bearer access-token", r.Header.Get("Authorization"))
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			t.Cleanup(srv.Close)
+
+			got, err := New(srv.URL, 0).TopUpAddresses(context.Background(), "access-token")
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestTopUpAddressesRejectsFailure(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "do-not-keep", http.StatusBadGateway)
+	}))
+	t.Cleanup(srv.Close)
+
+	_, err := New(srv.URL, 0).TopUpAddresses(context.Background(), "access-token")
+	var status *StatusError
+	require.ErrorAs(t, err, &status)
+	require.Equal(t, http.StatusBadGateway, status.Status)
+	require.NotContains(t, err.Error(), "do-not-keep")
+	require.NotContains(t, err.Error(), "access-token")
+}
+
 func TestRefresh(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, "/auth/refresh", r.URL.Path)

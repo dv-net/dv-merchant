@@ -12,6 +12,11 @@ import (
 )
 
 type Querier interface {
+	// Takes the blocked transactions whose reminder is due and moves them to the next daily slot. Slots are
+	// counted from created_at: the time does not drift and slots missed during a downtime are skipped.
+	// Reminders stop (null) when a refund is requested or the storage period ends; such rows
+	// are returned with should_send = false.
+	ClaimRefundReminders(ctx context.Context, arg ClaimRefundRemindersParams) ([]*ClaimRefundRemindersRow, error)
 	Create(ctx context.Context, arg CreateParams) (*models.BlockedTransaction, error)
 	GetAllByWalletID(ctx context.Context, walletID uuid.UUID) ([]*models.BlockedTransaction, error)
 	GetAllWithTxByWalletID(ctx context.Context, walletID uuid.UUID) ([]*GetAllWithTxByWalletIDRow, error)

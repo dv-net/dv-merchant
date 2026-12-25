@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 
@@ -35,6 +37,7 @@ type IWithdrawalWalletService interface {
 	BatchCreateOrUpdateWallet(ctx context.Context, user *models.User, dto UpdateAddressesListDTO) error
 	DeleteAddress(ctx context.Context, walletAddressID uuid.UUID, user *models.User, totp string) error
 	BatchDelete(ctx context.Context, withdrawalWalletID uuid.UUID, addressesIDs []uuid.UUID, user *models.User, totp string) error
+	BatchDeleteOfUser(ctx context.Context, addressesIDs []uuid.UUID, user *models.User, totp string) error
 	EnsureNotDepositAddresses(ctx context.Context, addrs []string, opts ...repos.Option) error
 }
 
@@ -233,6 +236,65 @@ func (s *Service) BatchDelete(ctx context.Context, withdrawalWalletID uuid.UUID,
 
 		if err = s.updateProcessingWithdrawalWalletWhitelist(ctx, withdrawalWalletID, user, totp, tx); err != nil {
 			return fmt.Errorf("update withdrawal wallet %s whitelist: %w", withdrawalWalletID, err)
+		}
+		return nil
+	})
+}
+
+// BatchDeleteOfUser soft-deletes addresses of any withdrawal wallets of the user and syncs the
+// processing whitelist of all touched blockchains in one call, so one code is enough. Several chain
+// families (EVM and Tron, ...) need dv-processing 0.10.0-RC04 with dv-signer 0.0.1-RC03 or later.
+// Fails if any of the addresses does not belong to the user or is already deleted.
+func (s *Service) BatchDeleteOfUser(ctx context.Context, addressesIDs []uuid.UUID, user *models.User, totp string) error {
+	return repos.BeginTxFunc(ctx, s.storage.PSQLConn(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+		deleted, err := s.storage.WithdrawalWalletAddresses(repos.WithTx(tx)).SoftBatchDeleteOfUser(
+			ctx,
+			repo_withdrawal_wallet_addresses.SoftBatchDeleteOfUserParams{
+				UserID: user.ID,
+				Ids:    addressesIDs,
+			},
+		)
+		if err != nil {
+			return fmt.Errorf("soft batch delete withdrawal wallet addresses: %w", err)
+		}
+		if len(deleted) != len(addressesIDs) {
+			return ErrAddressesNotFound
+		}
+
+		walletIDs := make(map[uuid.UUID]struct{}, len(deleted))
+		blockchains := make(map[models.Blockchain]struct{}, len(deleted))
+		for _, row := range deleted {
+			walletIDs[row.WithdrawalWalletID] = struct{}{}
+			blockchains[row.Blockchain] = struct{}{}
+		}
+
+		// A manual multi-withdrawal rule must not point to a removed address.
+		for walletID := range walletIDs {
+			if err = s.storage.MultiWithdrawalRules(repos.WithTx(tx)).DisableIfManualAddressMissing(ctx, walletID); err != nil {
+				return fmt.Errorf("disable multi withdrawal rule of wallet %s: %w", walletID, err)
+			}
+		}
+
+		items := make([]processing.ColdWalletsOfBlockchain, 0, len(blockchains))
+		for _, blockchain := range slices.Sorted(maps.Keys(blockchains)) {
+			addresses, err := s.storage.WithdrawalWalletAddresses(repos.WithTx(tx)).GetWithdrawalWalletsByBlockchain(ctx, repo_withdrawal_wallet_addresses.GetWithdrawalWalletsByBlockchainParams{
+				Blockchain: blockchain,
+				UserID:     user.ID,
+			})
+			if err != nil {
+				return fmt.Errorf("get withdrawal wallet addresses of %s: %w", blockchain, err)
+			}
+			// an empty list clears the whitelist of the blockchain (the last address was removed)
+			items = append(items, processing.ColdWalletsOfBlockchain{Blockchain: blockchain, Addresses: addresses})
+		}
+
+		err = s.processingWalletService.AttachOwnerColdWallets(ctx, processing.AttachOwnerColdWalletsParams{
+			OwnerID: user.ProcessingOwnerID.UUID,
+			Items:   items,
+			TOTP:    totp,
+		})
+		if err != nil {
+			return fmt.Errorf("update withdrawal wallets processing whitelist: %w", err)
 		}
 		return nil
 	})

@@ -124,7 +124,7 @@ func (o *SMTPPool) run(ctx context.Context) {
 		case <-o.stopCh:
 			return
 		case <-sweepTicker.C:
-			_ = o.releaseDangling()
+			o.releaseDangling()
 		}
 	}
 }
@@ -145,13 +145,12 @@ func (o *SMTPPool) Send(from string, to []string, body io.Reader) error {
 		sendErr := sendOnce(connection, from, to, bytes.NewReader(data))
 		if sendErr == nil {
 			// Only a connection that finished its transaction cleanly is safe to reuse.
-			if putErr := o.put(connection); putErr != nil {
-				_ = connection.Close()
-			}
+			_ = o.put(connection)
 			return nil
 		}
 
-		_ = connection.Close()
+		// A failed connection is never returned to the pool, so release its slot explicitly.
+		o.discard(connection)
 		lastErr = sendErr
 
 		if _, ok := errors.AsType[*smtp.SMTPError](sendErr); ok {
@@ -216,8 +215,10 @@ func (o *SMTPPool) get() (*conn, error) {
 	}
 }
 
+// put returns a checked-out connection to the pool and releases its active slot.
 func (o *SMTPPool) put(connection *conn) error {
 	if o.closed.Load() {
+		o.discard(connection)
 		return ErrPoolClosed
 	}
 	select {
@@ -225,9 +226,15 @@ func (o *SMTPPool) put(connection *conn) error {
 		o.activeConn.Add(-1)
 		return nil
 	default:
-		o.activeConn.Add(-1)
-		return connection.Close()
+		o.discard(connection)
+		return nil
 	}
+}
+
+// discard closes a checked-out connection and releases its active slot.
+func (o *SMTPPool) discard(connection *conn) {
+	o.activeConn.Add(-1)
+	_ = connection.Close()
 }
 
 func (o *SMTPPool) newConn() (*conn, error) {
@@ -264,24 +271,20 @@ func (o *SMTPPool) newConn() (*conn, error) {
 	}, nil
 }
 
-func (o *SMTPPool) releaseDangling() error {
+func (o *SMTPPool) releaseDangling() {
 	for len(o.cons) > 0 {
 		select {
 		case connection := <-o.cons:
 			if time.Since(connection.lastActive) > o.opt.MaxIdle {
-				if err := connection.Close(); err != nil {
-					o.cons <- connection
-					return err
-				}
-				o.activeConn.Add(-1)
+				// Idle pooled connections are not counted in activeConn.
+				_ = connection.Close()
 			} else {
 				o.cons <- connection
 			}
 		default:
-			return nil
+			return
 		}
 	}
-	return nil
 }
 
 type conn struct {

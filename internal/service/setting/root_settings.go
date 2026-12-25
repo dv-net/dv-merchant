@@ -40,8 +40,9 @@ const (
 
 	StoreVerificationState = "store_verification_state"
 
-	OAuthClientUUID   = "oauth_client_uuid"
-	OAuthClientSecret = "oauth_client_secret"
+	OAuthClientUUID         = "oauth_client_uuid"
+	OAuthClientSecret       = "oauth_client_secret"
+	SignerIdentityPublicKey = "signer_identity_public_key"
 )
 
 var ExposedSettings = []string{
@@ -70,12 +71,15 @@ var MailerSettings = []string{
 	MailerEncryption,
 }
 
+// SensitiveSettings are not returned by the settings API
 var SensitiveSettings = []string{
 	DvAdminSecretKey,
 	ProcessingClientID,
 	ProcessingClientKey,
 	OAuthClientUUID,
 	OAuthClientSecret,
+	// not a secret: it is pinned by the service, a value typed by hand breaks the owner creation
+	SignerIdentityPublicKey,
 }
 
 var validRootSettings = map[string][]string{
@@ -87,6 +91,8 @@ var validRootSettings = map[string][]string{
 
 	OAuthClientUUID:   nil,
 	OAuthClientSecret: nil,
+
+	SignerIdentityPublicKey: nil,
 
 	RegistrationState: {FlagValueDisabled, FlagValueEnabled},
 
@@ -114,6 +120,8 @@ var immutableRootSettings = map[string]bool{
 
 	OAuthClientUUID:   true,
 	OAuthClientSecret: true,
+
+	SignerIdentityPublicKey: true,
 }
 
 type IRootSettings interface {

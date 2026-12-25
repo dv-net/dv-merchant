@@ -177,12 +177,9 @@ func filterBybitResponse(r *BybitResponse, currencyFilter CurrencyFilter, out ch
 
 	for _, symbol := range r.Result.List {
 		if s, ok := currencyFilter.symbols[symbol.Symbol]; ok {
-			if symbol.LastPrice.IsZero() {
-				return fmt.Errorf("zero LastPrice for symbol %s", symbol.Symbol)
-			}
-
-			if symbol.LastPrice.IsNegative() {
-				return fmt.Errorf("negative LastPrice for symbol %s: %s", symbol.Symbol, symbol.LastPrice.String())
+			// a delisted pair has no price: skip it, the other rates are still needed
+			if !symbol.LastPrice.IsPositive() {
+				continue
 			}
 
 			out <- ExRate{

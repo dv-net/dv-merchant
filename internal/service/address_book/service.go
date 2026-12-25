@@ -248,8 +248,9 @@ func (s *Service) UpdateAddress(ctx context.Context, userID, addressBookEntryID 
 	return address, nil
 }
 
-func (s *Service) deleteSimpleAddress(ctx context.Context, usr *models.User, id uuid.UUID, deleteWithdrawalRule bool) error {
+func (s *Service) deleteSimpleAddress(ctx context.Context, usr *models.User, id uuid.UUID, deleteWithdrawalRule bool, totp string) error {
 	err := repos.BeginTxFunc(ctx, s.storage.PSQLConn(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+		changes := whitelistChanges{}
 		// Get the address entry before deleting it
 		addressEntry, err := s.storage.UserAddressBook().GetByID(ctx, id)
 		if err != nil {
@@ -271,12 +272,12 @@ func (s *Service) deleteSimpleAddress(ctx context.Context, usr *models.User, id 
 
 		// Conditionally clean up withdrawal rule
 		if deleteWithdrawalRule {
-			if err := s.cleanupWithdrawalRule(ctx, usr, addressEntry, tx); err != nil {
+			if err := s.cleanupWithdrawalRule(ctx, usr, addressEntry, changes, tx); err != nil {
 				return fmt.Errorf("failed to cleanup withdrawal rule: %w", err)
 			}
 		}
 
-		return nil
+		return s.updateProcessingWhitelist(ctx, usr, totp, changes, repos.WithTx(tx))
 	})
 
 	return err
@@ -303,11 +304,11 @@ func (s *Service) AddWithdrawalRule(ctx context.Context, dto AddWithdrawalRuleDT
 // DeleteAddress handles all types of address deletions based on DTO
 func (s *Service) DeleteAddress(ctx context.Context, dto DeleteAddressDTO, usr *models.User) error {
 	if dto.IsEVM {
-		return s.deleteEVMAddress(ctx, usr, *dto.Address, dto.DeleteWithdrawalRule)
+		return s.deleteEVMAddress(ctx, usr, *dto.Address, dto.DeleteWithdrawalRule, dto.TOTP)
 	}
 	if dto.IsUniversal {
-		return s.deleteUniversalAddress(ctx, usr, *dto.Address, *dto.Blockchain, dto.DeleteWithdrawalRule)
+		return s.deleteUniversalAddress(ctx, usr, *dto.Address, *dto.Blockchain, dto.DeleteWithdrawalRule, dto.TOTP)
 	}
 	// Default to simple address deletion by ID
-	return s.deleteSimpleAddress(ctx, usr, *dto.ID, dto.DeleteWithdrawalRule)
+	return s.deleteSimpleAddress(ctx, usr, *dto.ID, dto.DeleteWithdrawalRule, dto.TOTP)
 }

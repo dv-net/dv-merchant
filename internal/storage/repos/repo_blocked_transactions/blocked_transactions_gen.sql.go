@@ -16,7 +16,7 @@ import (
 const create = `-- name: Create :one
 INSERT INTO blocked_transactions (user_id, store_id, transaction_id, aml_check_id, wallet_id, risk_level, score, created_at, block_reasons)
 	VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8)
-	RETURNING id, user_id, store_id, transaction_id, aml_check_id, wallet_id, risk_level, score, created_at, updated_at, block_reasons
+	RETURNING id, user_id, store_id, transaction_id, aml_check_id, wallet_id, risk_level, score, created_at, updated_at, block_reasons, next_refund_reminder_at
 `
 
 type CreateParams struct {
@@ -54,12 +54,13 @@ func (q *Queries) Create(ctx context.Context, arg CreateParams) (*models.Blocked
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.BlockReasons,
+		&i.NextRefundReminderAt,
 	)
 	return &i, err
 }
 
 const getAllByWalletID = `-- name: GetAllByWalletID :many
-SELECT id, user_id, store_id, transaction_id, aml_check_id, wallet_id, risk_level, score, created_at, updated_at, block_reasons FROM blocked_transactions WHERE wallet_id=$1
+SELECT id, user_id, store_id, transaction_id, aml_check_id, wallet_id, risk_level, score, created_at, updated_at, block_reasons, next_refund_reminder_at FROM blocked_transactions WHERE wallet_id=$1
 `
 
 func (q *Queries) GetAllByWalletID(ctx context.Context, walletID uuid.UUID) ([]*models.BlockedTransaction, error) {
@@ -83,6 +84,7 @@ func (q *Queries) GetAllByWalletID(ctx context.Context, walletID uuid.UUID) ([]*
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.BlockReasons,
+			&i.NextRefundReminderAt,
 		); err != nil {
 			return nil, err
 		}
@@ -95,7 +97,7 @@ func (q *Queries) GetAllByWalletID(ctx context.Context, walletID uuid.UUID) ([]*
 }
 
 const getById = `-- name: GetById :one
-SELECT id, user_id, store_id, transaction_id, aml_check_id, wallet_id, risk_level, score, created_at, updated_at, block_reasons FROM blocked_transactions WHERE id=$1 LIMIT 1
+SELECT id, user_id, store_id, transaction_id, aml_check_id, wallet_id, risk_level, score, created_at, updated_at, block_reasons, next_refund_reminder_at FROM blocked_transactions WHERE id=$1 LIMIT 1
 `
 
 func (q *Queries) GetById(ctx context.Context, id uuid.UUID) (*models.BlockedTransaction, error) {
@@ -113,6 +115,7 @@ func (q *Queries) GetById(ctx context.Context, id uuid.UUID) (*models.BlockedTra
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.BlockReasons,
+		&i.NextRefundReminderAt,
 	)
 	return &i, err
 }
