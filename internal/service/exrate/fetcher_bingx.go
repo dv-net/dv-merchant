@@ -159,8 +159,9 @@ func filterBingxResponse(r *BingxResponse, currencyFilter CurrencyFilter, out ch
 			continue
 		}
 
-		if symbol.LastPrice.IsZero() || symbol.LastPrice.IsNegative() {
-			return fmt.Errorf("invalid price for symbol %s: %s", symbol.Symbol, symbol.LastPrice.String())
+		// a delisted pair has no price: skip it, the other rates are still needed
+		if !symbol.LastPrice.IsPositive() {
+			continue
 		}
 
 		out <- ExRate{

@@ -35,6 +35,7 @@ type ICallback interface {
 	HandleDepositCallback(ctx context.Context, dto DepositWebhookDto) error
 	HandleTransferCallback(ctx context.Context, dto TransferWebhookDto) error
 	HandleUpdateTransferStatusCallback(ctx context.Context, dto processing_request.TransferStatusWebhook) error
+	HandleBalanceChangeCallback(ctx context.Context, dto processing_request.BalanceChangeWebhook, currency *models.Currency) error
 }
 
 type Service struct {

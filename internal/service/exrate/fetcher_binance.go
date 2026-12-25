@@ -171,13 +171,9 @@ func filterBinanceResponse(r *BinanceResponse, currencyFilter CurrencyFilter, ou
 
 	for _, symbol := range *r {
 		if s, ok := currencyFilter.symbols[symbol.Symbol]; ok {
-			// Validate price
-			if symbol.Price.IsZero() {
-				return fmt.Errorf("zero price for symbol %s", symbol.Symbol)
-			}
-
-			if symbol.Price.IsNegative() {
-				return fmt.Errorf("negative price for symbol %s: %s", symbol.Symbol, symbol.Price.String())
+			// a delisted pair has no price: skip it, the other rates are still needed
+			if !symbol.Price.IsPositive() {
+				continue
 			}
 
 			out <- ExRate{

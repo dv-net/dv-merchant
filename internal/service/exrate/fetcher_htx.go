@@ -201,12 +201,9 @@ func filterHtxResponse(r *HtxResponse, currencyFilter CurrencyFilter, out chan<-
 
 	for _, symbol := range r.Data {
 		if s, ok := currencyFilter.symbols[strings.ToUpper(symbol.Symbol)]; ok {
-			if symbol.Ask <= 0 {
-				return fmt.Errorf("invalid Ask price for symbol %s: %f", symbol.Symbol, symbol.Ask)
-			}
-
-			if math.IsNaN(symbol.Ask) || math.IsInf(symbol.Ask, 0) {
-				return fmt.Errorf("invalid Ask price (NaN/Inf) for symbol %s", symbol.Symbol)
+			// a delisted pair has no price: skip it, the other rates are still needed
+			if symbol.Ask <= 0 || math.IsNaN(symbol.Ask) || math.IsInf(symbol.Ask, 0) {
+				continue
 			}
 
 			askRounded := strconv.FormatFloat(roundToSixDecimalPlaces(symbol.Ask), 'f', 6, 64)

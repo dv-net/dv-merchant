@@ -15,8 +15,8 @@ require (
 	github.com/btcsuite/btcd/btcutil v1.1.7-0.20250213152832-bb52d7d78d9c
 	github.com/casbin/casbin/v2 v2.120.0
 	github.com/cbroglie/mustache v1.4.0
-	github.com/dv-net/dv-processing v0.10.0
-	github.com/dv-net/dv-proto v0.5.6
+	github.com/dv-net/dv-processing v0.10.1-RC02
+	github.com/dv-net/dv-proto v0.5.10
 	github.com/dv-net/dv-signer v0.0.1
 	github.com/dv-net/email-template v0.1.9
 	github.com/dv-net/go-bip39 v1.1.1
@@ -242,6 +242,7 @@ require (
 	github.com/olekukonko/tablewriter v0.0.5 // indirect
 	github.com/pelletier/go-toml/v2 v2.2.4 // indirect
 	github.com/philhofer/fwd v1.2.0 // indirect
+	github.com/pierrec/lz4/v4 v4.1.28 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/polyfloyd/go-errorlint v1.8.0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20210106213030-5aafc221ea8c // indirect
@@ -297,6 +298,7 @@ require (
 	github.com/valyala/fasthttp v1.72.0 // indirect
 	github.com/xen0n/gosmopolitan v1.3.0 // indirect
 	github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e // indirect
+	github.com/xssnick/tonutils-go v1.19.1 // indirect
 	github.com/xuri/efp v0.0.0-20250227110027-3491fafc2b79 // indirect
 	github.com/xuri/nfp v0.0.0-20250226145837-86d5fc24b2ba // indirect
 	github.com/yagipy/maintidx v1.0.0 // indirect

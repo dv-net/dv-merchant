@@ -1019,6 +1019,31 @@ func (q *Queries) UpdateWalletBalance(ctx context.Context, address string, curre
 	return err
 }
 
+const updateWalletBalanceByChanges = `-- name: UpdateWalletBalanceByChanges :exec
+UPDATE wallet_addresses wa
+SET amount     = GREATEST(
+        COALESCE((SELECT SUM(t.amount - t.fee)
+                  FROM transactions t
+                  WHERE t.type = 'deposit'
+                    AND t.to_address = $1
+                    AND t.currency_id = $2), 0)
+            + COALESCE((SELECT SUM(c.amount)
+                        FROM wallet_balance_changes c
+                        WHERE c.address = $1
+                          AND c.currency_id = $2), 0), 0)::numeric,
+    updated_at = now()
+WHERE wa.currency_id = $2
+  AND wa.address = $1
+`
+
+// The native balance of blockchains that report balance changes: deposits without their fees, which
+// are paid by the wallet, plus wallet_balance_changes. Transfers are already in the changes. A change
+// may come before an earlier deposit is confirmed, so the sum may be negative for a while.
+func (q *Queries) UpdateWalletBalanceByChanges(ctx context.Context, address string, currencyID string) error {
+	_, err := q.db.Exec(ctx, updateWalletBalanceByChanges, address, currencyID)
+	return err
+}
+
 const updateWalletNativeTokenBalance = `-- name: UpdateWalletNativeTokenBalance :exec
 WITH native_token_balance as (SELECT (SUM(CASE
                                               WHEN type = 'deposit' AND transactions.to_address = $1 THEN amount
