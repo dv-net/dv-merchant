@@ -129,3 +129,8 @@ oauth:
   base_url: https://gw.dv.net/id
 notification_gateway:
   base_url: https://gw.dv.net/notifications
+malicious_request:
+  key_prefix: dv-merchant
+  office_ips: []
+  excluded_path_prefixes:
+    - /ping

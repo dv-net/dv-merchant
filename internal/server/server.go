@@ -11,6 +11,7 @@ import (
 	"github.com/dv-net/dv-merchant/internal/service"
 	"github.com/dv-net/dv-merchant/internal/tools"
 	"github.com/dv-net/dv-merchant/internal/tools/apierror"
+	"github.com/dv-net/dv-merchant/pkg/key_value"
 	"github.com/dv-net/dv-merchant/pkg/logger"
 
 	"github.com/gofiber/fiber/v3"
@@ -22,25 +23,25 @@ type Server struct {
 	logger logger.Logger
 }
 
-func NewServer(cfg config.HTTPConfig, services *service.Services, logger logger.Logger) *Server {
+func NewServer(cfg *config.Config, services *service.Services, kv key_value.IKeyValue, log logger.Logger) *Server {
 	app := fiber.New(fiber.Config{
-		ReadTimeout:     cfg.ReadTimeout,
-		WriteTimeout:    cfg.WriteTimeout,
+		ReadTimeout:     cfg.HTTP.ReadTimeout,
+		WriteTimeout:    cfg.HTTP.WriteTimeout,
 		StructValidator: tools.DefaultStructValidator(),
 		ErrorHandler:    errorHandler,
-		ProxyHeader:     cfg.ProxyHeader,
-		TrustProxy:      cfg.ProxyHeader != "",
+		ProxyHeader:     cfg.HTTP.ProxyHeader,
+		TrustProxy:      cfg.HTTP.ProxyHeader != "",
 		TrustProxyConfig: fiber.TrustProxyConfig{
-			Proxies: cfg.TrustedProxies,
+			Proxies: cfg.HTTP.TrustedProxies,
 		},
 	})
 
-	router.NewRouter(cfg, services, logger).Init(app)
+	router.NewRouter(cfg.HTTP, cfg.MaliciousRequest, services, kv, log).Init(app)
 
 	return &Server{
 		app:    app,
-		cfg:    cfg,
-		logger: logger,
+		cfg:    cfg.HTTP,
+		logger: log,
 	}
 }
 
