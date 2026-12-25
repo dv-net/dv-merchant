@@ -12,4 +12,5 @@ var (
 	ErrCloudUnavailable            = errors.New("cloud account is unavailable")
 	ErrInvalidCloudEmail           = errors.New("invalid email")
 	ErrInvalidCloudCode            = errors.New("invalid or expired code")
+	ErrCloudCodeRateLimited        = errors.New("too many code requests")
 )

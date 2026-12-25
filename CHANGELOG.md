@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- fix: `POST /v1/dv-admin/console/cloud-account/request-code` returns 429 `too many code requests` when the identity service rate-limits the email code, instead of 400 `cloud account is unavailable`
 - fix: `signer_identity_public_key` is no longer returned by the root settings API: it is pinned automatically and was shown as an editable empty field before the first owner creation
 - feat: remind the payer of an AML-blocked deposit to request a refund (`aml_refund` email): once a day at the time of the block, until a refund is requested or the storage period ends (`refund.storage_days` / `MERCHANT_REFUND_STORAGE_DAYS`, default 90). Sent only to the wallet `email`, not to `untrusted_email`; controlled by the store setting `aml_refund_email_notification`. The payment form link (`refund_url`) is only in emails sent by SMTP, it is not passed to the notification gateway
 - feat: refund estimate (`POST /v1/public/wallet/{id}/blocked-transactions/{blocked_transaction_id}/refund-to-sender/estimate`, `POST /v1/public/refund/blocked-transactions/{id}/estimate`, `POST /v1/external/blocked-transactions/{id}/refund/estimate`) adds `estimated_fee_usd` and `fee_shortage_usd`: the network fee and the native-coin shortage (fee minus the fee balance) converted to USD with the store rate source and rate scale. A field is null when that amount is absent or a non-zero amount has no rate, and `0` when the amount is zero. The refunded amount is unchanged
