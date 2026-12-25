@@ -223,12 +223,9 @@ func filterOkxResponse(r *OkxResponse, currencyFilter CurrencyFilter, out chan<-
 	for _, symbol := range r.Data {
 		if s, ok := currencyFilter.symbols[removeDashFromSymbol(symbol.InstID)]; ok {
 			floatValue, err := strconv.ParseFloat(symbol.IdxPx, 64)
-			if err != nil {
-				return fmt.Errorf("failed to parse IdxPx for symbol %s: %w", symbol.InstID, err)
-			}
-
-			if floatValue <= 0 {
-				return fmt.Errorf("invalid IdxPx for symbol %s: %f", symbol.InstID, floatValue)
+			// a delisted pair has no price: skip it, the other rates are still needed
+			if err != nil || floatValue <= 0 {
+				continue
 			}
 
 			out <- ExRate{

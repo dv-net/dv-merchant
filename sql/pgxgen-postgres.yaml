@@ -198,6 +198,9 @@ schemas:
           - column: transactions.blockchain
             go_type:
               type: Blockchain
+          - column: wallet_balance_changes.blockchain
+            go_type:
+              type: Blockchain
           - column: exchange_withdrawal_history.status
             go_type:
               type: WithdrawalHistoryStatus
@@ -1031,6 +1034,10 @@ schemas:
                 - updated_at
                 - created_at
                 - transfer_id
+      wallet_balance_changes:
+        primary_column: id
+        sqlc:
+          query_parameter_limit: 3
       withdrawal_wallet_addresses:
         primary_column: id
         crud:

@@ -4,6 +4,8 @@
 4d63.com/gochecknoglobals v0.2.2/go.mod h1:lLxwTQjL5eIesRbvnzIP3jZtG140FnTdz+AlMa+ogt0=
 connectrpc.com/connect v1.19.1 h1:R5M57z05+90EfEvCY1b7hBxDVOUl45PrtXtAV2fOC14=
 connectrpc.com/connect v1.19.1/go.mod h1:tN20fjdGlewnSFeZxLKb0xwIZ6ozc3OQs2hTXy4du9w=
+filippo.io/edwards25519 v1.2.0 h1:crnVqOiS4jqYleHd9vaKZ+HKtHfllngJIiOpNpoJsjo=
+filippo.io/edwards25519 v1.2.0/go.mod h1:xzAOLCNug/yB62zG1bQ8uziwrIqIuxhctzJT18Q77mc=
 github.com/4meepo/tagalign v1.4.2 h1:0hcLHPGMjDyM1gHG58cS73aQF8J4TdVR96TZViorO9E=
 github.com/4meepo/tagalign v1.4.2/go.mod h1:+p4aMyFM+ra7nb41CnFG6aSDXqRxU/w1VQqScKqDARI=
 github.com/Abirdcfly/dupword v0.1.3 h1:9Pa1NuAsZvpFPi9Pqkd93I7LIYRURj+A//dFd5tgBeE=
@@ -165,10 +167,10 @@ github.com/docker/go-units v0.5.0 h1:69rxXcBk27SvSaaxTtLh/8llcHD8vYHT7WSdRZ/jvr4
 github.com/docker/go-units v0.5.0/go.mod h1:fgPhTUdO+D/Jk86RDLlptpiXQzgHJF7gydDDbaIK4Dk=
 github.com/dromara/carbon/v2 v2.5.4 h1:BkftNHVCkEwzv6ZuFiB/R1rLHaw6ufbCVkyLDCf3GeY=
 github.com/dromara/carbon/v2 v2.5.4/go.mod h1:zyPlND2o27sKKkRmdgLbk/qYxkmmH6Z4eE8OoM0w3DM=
-github.com/dv-net/dv-processing v0.10.0 h1:fqHHDkKvANwzgK0gEyBILcoVDykO8O1GTFoi5DIfu1Q=
-github.com/dv-net/dv-processing v0.10.0/go.mod h1:v9JnKSBwXCIJAhN05tXvk1tTO1YC59rlmA7qZKRmXK4=
-github.com/dv-net/dv-proto v0.5.6 h1:IdzJXtPDfdrtBcFY/c2d6o9dzQZSdL+kCdNut0t0t60=
-github.com/dv-net/dv-proto v0.5.6/go.mod h1:ailyqFT8xw7byWr1++NoVjOpgqIm+n7Y49rwLRstbT8=
+github.com/dv-net/dv-processing v0.10.1-RC02 h1:4aLPMgxqtQHWDBo44nVhsQ6Pzhp6B67Nme0u1EErrjc=
+github.com/dv-net/dv-processing v0.10.1-RC02/go.mod h1:etuB7sNLZXQuQVjLuDsBCHyqLvDFc062NRbb47J90oY=
+github.com/dv-net/dv-proto v0.5.10 h1:TvIG6mEJAp0ofcDmcTrycM7WgqeCuunKhOY8DJMjORg=
+github.com/dv-net/dv-proto v0.5.10/go.mod h1:ailyqFT8xw7byWr1++NoVjOpgqIm+n7Y49rwLRstbT8=
 github.com/dv-net/dv-signer v0.0.1 h1:mj/vL1xcrN01zvQJsmbUOA5dpI9MH+zPj1DKlcvbcgc=
 github.com/dv-net/dv-signer v0.0.1/go.mod h1:xDMpr1gEFyw8RnC/Y2VESlWvHqRYk5U5qHk85fWpnPE=
 github.com/dv-net/email-template v0.1.9 h1:Zt0iT3EXSu9Tjn7vrUDX9gaI+u8ok4Cv/l2HhZcMUbE=
@@ -553,6 +555,8 @@ github.com/pelletier/go-toml/v2 v2.2.4 h1:mye9XuhQ6gvn5h28+VilKrrPoQVanw5PMw/TB0
 github.com/pelletier/go-toml/v2 v2.2.4/go.mod h1:2gIqNv+qfxSVS7cM2xJQKtLSTLUE9V8t9Stt+h56mCY=
 github.com/philhofer/fwd v1.2.0 h1:e6DnBTl7vGY+Gz322/ASL4Gyp1FspeMvx1RNDoToZuM=
 github.com/philhofer/fwd v1.2.0/go.mod h1:RqIHx9QI14HlwKwm98g9Re5prTQ6LdeRQn+gXJFxsJM=
+github.com/pierrec/lz4/v4 v4.1.28 h1:pPEPwRJ4kybBTfGt28q7lQsRJQHhC08axprdLD5Ppio=
+github.com/pierrec/lz4/v4 v4.1.28/go.mod h1:EoQMVJgeeEOMsCqCzqFm2O0cJvljX2nGZjcRIPL34O4=
 github.com/pkg/errors v0.9.1 h1:FEBLx1zS214owpjy7qsBeixbURkuhQAwrK5UwLGTwt4=
 github.com/pkg/errors v0.9.1/go.mod h1:bwawxfHBFNV+L2hUp1rHADufV3IMtnDRdf1r5NINEl0=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
@@ -715,6 +719,8 @@ github.com/xen0n/gosmopolitan v1.3.0 h1:zAZI1zefvo7gcpbCOrPSHJZJYA9ZgLfJqtKzZ5pH
 github.com/xen0n/gosmopolitan v1.3.0/go.mod h1:rckfr5T6o4lBtM1ga7mLGKZmLxswUoH1zxHgNXOsEt4=
 github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e h1:JVG44RsyaB9T2KIHavMF/ppJZNG9ZpyihvCd0w101no=
 github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e/go.mod h1:RbqR21r5mrJuqunuUZ/Dhy/avygyECGrLceyNeo4LiM=
+github.com/xssnick/tonutils-go v1.19.1 h1:shiYj6MWmcD6s1e4AKp1Q68XlX1lxklLiOiELI9KLGY=
+github.com/xssnick/tonutils-go v1.19.1/go.mod h1:ZsAIz1cnCT34A2XNuFKjmXUWNn6stnl9hkQYlyDIVks=
 github.com/xuri/efp v0.0.0-20230802181842-ad255f2331ca/go.mod h1:ybY/Jr0T0GTCnYjKqmdwxyxn2BQf2RcQIIvex5QldPI=
 github.com/xuri/efp v0.0.0-20250227110027-3491fafc2b79 h1:78nKszZqigiBRBVcoe/AuPzyLTWW5B+ltBaUX1rlIXA=
 github.com/xuri/efp v0.0.0-20250227110027-3491fafc2b79/go.mod h1:ybY/Jr0T0GTCnYjKqmdwxyxn2BQf2RcQIIvex5QldPI=

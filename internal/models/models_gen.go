@@ -622,6 +622,18 @@ type WalletAddressesActivityLog struct {
 	UpdatedAt         pgtype.Timestamp `db:"updated_at" json:"updated_at"`
 } // @name WalletAddressesActivityLog
 
+type WalletBalanceChange struct {
+	ID               uuid.UUID        `db:"id" json:"id"`
+	Blockchain       Blockchain       `db:"blockchain" json:"blockchain"`
+	CurrencyID       string           `db:"currency_id" json:"currency_id"`
+	Address          string           `db:"address" json:"address"`
+	TxHash           string           `db:"tx_hash" json:"tx_hash"`
+	Amount           decimal.Decimal  `db:"amount" json:"amount"`
+	Fee              decimal.Decimal  `db:"fee" json:"fee"`
+	NetworkCreatedAt pgtype.Timestamp `db:"network_created_at" json:"network_created_at"`
+	CreatedAt        pgtype.Timestamp `db:"created_at" json:"created_at"`
+} // @name WalletBalanceChange
+
 type WebhookSendHistory struct {
 	ID                 uuid.UUID        `db:"id" json:"id"`
 	TxID               uuid.UUID        `db:"tx_id" json:"tx_id"`

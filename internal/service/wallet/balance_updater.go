@@ -62,6 +62,14 @@ func (s *Service) handleUpdateQueue(ctx context.Context, q *repo_update_balance_
 		return fmt.Errorf("failed to get native currency: %w", err)
 	}
 
+	if nativeCurr == q.Currency.ID && q.Currency.Blockchain.ReportsBalanceChanges() {
+		if err = s.storage.WalletAddresses(opts).UpdateWalletBalanceByChanges(ctx, q.UpdateBalanceQueue.Address, nativeCurr); err != nil {
+			return fmt.Errorf("failed to update addresses for update balance queue: %w", err)
+		}
+
+		return nil
+	}
+
 	if q.UpdateBalanceQueue.NativeTokenBalanceUpdate {
 		if err = s.storage.WalletAddresses(opts).UpdateWalletNativeTokenBalance(
 			ctx,

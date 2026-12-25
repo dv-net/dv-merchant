@@ -151,8 +151,9 @@ func filterMexcResponse(r *MexcResponse, currencyFilter CurrencyFilter, out chan
 			continue
 		}
 
-		if symbol.Price.IsZero() || symbol.Price.IsNegative() {
-			return fmt.Errorf("invalid price for symbol %s: %s", symbol.Symbol, symbol.Price.String())
+		// a delisted pair has no price: skip it, the other rates are still needed
+		if !symbol.Price.IsPositive() {
+			continue
 		}
 
 		out <- ExRate{

@@ -175,13 +175,9 @@ func filterGateioResponse(r *GateioResponse, currencyFilter CurrencyFilter, out 
 
 	for _, symbol := range r.Data {
 		if s, ok := currencyFilter.symbols[removeGateioDashFromSymbol(symbol.CurrencyPair)]; ok {
-			if symbol.Last.IsZero() {
-				return fmt.Errorf("zero Last price for currency pair %s", symbol.CurrencyPair)
-			}
-
-			if symbol.Last.IsNegative() {
-				return fmt.Errorf("negative Last price for currency pair %s: %s",
-					symbol.CurrencyPair, symbol.Last.String())
+			// a delisted pair has no price: skip it, the other rates are still needed
+			if !symbol.Last.IsPositive() {
+				continue
 			}
 
 			out <- ExRate{
