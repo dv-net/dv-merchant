@@ -300,6 +300,15 @@ func (a *CloudAccount) clearCloudSession(ctx context.Context, conn lockedDB, use
 	return nil
 }
 
+// CloudAccessToken returns a fresh cloud OAuth access token for the user.
+// It uses the same refresh path as other cloud calls.
+func (s *Service) CloudAccessToken(ctx context.Context, user *models.User) (string, error) {
+	if user == nil {
+		return "", ErrCloudNotLinked
+	}
+	return s.cloudAccess(ctx, user.ID)
+}
+
 func (s *Service) cloudBearer(ctx context.Context, user *models.User) (context.Context, string, error) {
 	if user == nil {
 		return ctx, "", ErrCloudNotLinked
