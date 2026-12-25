@@ -180,7 +180,8 @@ func (o *Client) DoPlain(ctx context.Context, method, path string, private bool,
 			}
 			req.URL.RawQuery = q.Encode()
 			if len(params[0]) > 0 {
-				path += "?" + req.URL.RawQuery
+				// path is only logged from here on
+				path += "?" + o.redactAccessKey(req.URL.RawQuery)
 			}
 		}
 	case http.MethodPost:
@@ -219,6 +220,11 @@ func (o *Client) DoPlain(ctx context.Context, method, path string, private bool,
 
 	resp, err := o.httpClient.Do(req)
 	if err != nil {
+		// The transport error carries the signed URL with the access key and signature
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			urlErr.URL = o.baseURL.String() + path
+		}
 		if o.log != nil {
 			o.log.Errorln("[EXCHANGE-API]: Request failed",
 				"exchange", "htx",
@@ -302,6 +308,14 @@ func S2M(i interface{}) map[string]string {
 	_ = json.Unmarshal(j, &m)
 
 	return m
+}
+
+// redactAccessKey hides the access key in a string that goes to logs
+func (o *Client) redactAccessKey(s string) string {
+	if o.accessKey == "" {
+		return s
+	}
+	return strings.ReplaceAll(s, url.QueryEscape(o.accessKey), "***REDACTED***")
 }
 
 // sanitizeHeaders removes sensitive headers for logging

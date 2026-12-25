@@ -668,17 +668,19 @@ func (s *Service) UpdateDepositAddresses(ctx context.Context, userID uuid.UUID, 
 			return fmt.Errorf("fetch user exchange: %w", err)
 		}
 
-		err = s.st.ExchangeAddresses(repos.WithTx(tx)).DeleteByUser(ctx, repo_exchange_addresses.DeleteByUserParams{
-			UserID:     userID,
-			ExchangeID: userExchange.ID,
+		newAddresses, failedCurrencies, err := s.fetchNewDepositAddresses(ctx, slug, exClient, enabledCurrencies)
+		if err != nil {
+			return err
+		}
+
+		// Currencies that failed to update keep their saved addresses
+		err = s.st.ExchangeAddresses(repos.WithTx(tx)).DeleteByUserExceptCurrencies(ctx, repo_exchange_addresses.DeleteByUserExceptCurrenciesParams{
+			ExchangeID:     userExchange.ID,
+			UserID:         userID,
+			KeepCurrencies: failedCurrencies,
 		})
 		if err != nil {
 			return fmt.Errorf("delete old addresses: %w", err)
-		}
-
-		newAddresses, err := s.fetchNewDepositAddresses(ctx, exClient, enabledCurrencies)
-		if err != nil {
-			return err
 		}
 
 		if err := s.batchInsertAddresses(ctx, tx, userID, userExchange.ID, newAddresses); err != nil {
@@ -694,12 +696,26 @@ func (s *Service) UpdateDepositAddresses(ctx context.Context, userID uuid.UUID, 
 	return dto, nil
 }
 
-func (s *Service) fetchNewDepositAddresses(ctx context.Context, exClient exchange_manager.IExchangeClient, currencies []*repo_exchange_chains.GetEnabledCurrenciesRow) ([]*models.DepositAddressDTO, error) {
-	var addresses []*models.DepositAddressDTO
+// fetchNewDepositAddresses returns the fetched addresses and IDs of currencies the exchange returned an error for.
+// One failed currency (e.g. delisted) does not stop the others; an error is returned only if it concerns the whole
+// account or no currency succeeded.
+func (s *Service) fetchNewDepositAddresses(ctx context.Context, slug models.ExchangeSlug, exClient exchange_manager.IExchangeClient, currencies []*repo_exchange_chains.GetEnabledCurrenciesRow) ([]*models.DepositAddressDTO, []string, error) {
+	var (
+		addresses []*models.DepositAddressDTO
+		lastErr   error
+	)
+	failed := make([]string, 0)
 	for _, curr := range currencies {
 		depositAddresses, err := exClient.GetDepositAddresses(ctx, curr.Ticker, curr.Chain)
 		if err != nil {
-			return nil, fmt.Errorf("fetch deposit addresses: %w", err)
+			if ctx.Err() != nil || isExchangeAccountError(err) {
+				return nil, nil, fmt.Errorf("fetch deposit addresses: %w", err)
+			}
+			s.log.Errorw("failed to fetch deposit address, currency skipped",
+				"error", err, "exchange", slug.String(), "currency", curr.ID.String, "chain", curr.Chain)
+			failed = append(failed, curr.ID.String)
+			lastErr = err
+			continue
 		}
 		for _, address := range depositAddresses {
 			if address.Chain == curr.Chain && address.InternalCurrency == curr.Ticker && curr.ID.String == address.Currency { // TODO: add converter
@@ -712,7 +728,19 @@ func (s *Service) fetchNewDepositAddresses(ctx context.Context, exClient exchang
 			}
 		}
 	}
-	return addresses, nil
+	if len(failed) > 0 && len(failed) == len(currencies) {
+		return nil, nil, fmt.Errorf("fetch deposit addresses: %w", lastErr)
+	}
+	return addresses, failed, nil
+}
+
+// isExchangeAccountError reports errors that will repeat for every currency of the account
+func isExchangeAccountError(err error) bool {
+	return errors.Is(err, exchangeclient.ErrInvalidIPAddress) ||
+		errors.Is(err, exchangeclient.ErrInvalidAPICredentials) ||
+		errors.Is(err, exchangeclient.ErrIncorrectAPIPermissions) ||
+		errors.Is(err, exchangeclient.ErrSoftLockByUserSecurityAction) ||
+		errors.Is(err, exchangeclient.ErrRateLimited)
 }
 
 func (s *Service) batchInsertAddresses(ctx context.Context, tx pgx.Tx, userID uuid.UUID, exchangeID uuid.UUID, addresses []*models.DepositAddressDTO) error {

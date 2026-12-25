@@ -14,8 +14,8 @@ import (
 type Querier interface {
 	BatchInsertExchangeAddresses(ctx context.Context, arg []BatchInsertExchangeAddressesParams) *BatchInsertExchangeAddressesBatchResults
 	Create(ctx context.Context, arg CreateParams) (*models.ExchangeAddress, error)
-	DeleteByUser(ctx context.Context, arg DeleteByUserParams) error
 	DeleteByUserAndExchangeID(ctx context.Context, arg DeleteByUserAndExchangeIDParams) error
+	DeleteByUserExceptCurrencies(ctx context.Context, arg DeleteByUserExceptCurrenciesParams) error
 	GetAllByUser(ctx context.Context, arg GetAllByUserParams) ([]*models.ExchangeAddress, error)
 	GetAllDepositAddress(ctx context.Context, userID uuid.UUID) ([]*GetAllDepositAddressRow, error)
 	Update(ctx context.Context, arg UpdateParams) (*models.ExchangeAddress, error)

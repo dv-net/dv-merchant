@@ -1,5 +1,6 @@
 DELETE FROM exchange_chains WHERE slug = 'gate' AND ticker = 'DAI';
 DELETE FROM exchange_chains WHERE slug = 'htx' AND ticker = 'dai';
+DELETE FROM exchange_chains WHERE slug = 'htx' AND ticker = 'usd1';
 DELETE FROM exchange_chains WHERE slug = 'bitget' AND ticker = 'DAI';
 DELETE FROM exchange_chains WHERE slug = 'bybit' AND ticker = 'DAI';
 
@@ -40,9 +41,6 @@ values
     ('htx', 'XAUT.Ethereum', 'xaut', 'xaut'),
     ('htx', 'PYUSD.Ethereum', 'pyusd', 'pyusd'),
     ('htx', 'WLD.Ethereum', 'wld', 'erc20wld'),
-    ('htx', 'USD1.Ethereum', 'usd1', 'erc20usd1'),
-    ('htx', 'USD1.BNBSmartChain', 'usd1', 'usd1'),
-    ('htx', 'USD1.Tron', 'usd1', 'trc20usd1'),
     ('htx', 'WLFI.Ethereum', 'wlfi', 'erc20wlfi'),
     ('htx', 'ENA.Ethereum', 'ena', 'ena'),
     ('htx', 'PEPE.Ethereum', 'pepe', 'pepe'),

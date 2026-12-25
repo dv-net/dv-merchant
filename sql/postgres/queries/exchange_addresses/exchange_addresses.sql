@@ -9,8 +9,10 @@ SET address=$1
 WHERE id=$2 AND user_id=$3
 RETURNING *;
 
--- name: DeleteByUser :exec
-DELETE FROM exchange_addresses WHERE exchange_id=$1 AND user_id=$2;
+-- name: DeleteByUserExceptCurrencies :exec
+DELETE FROM exchange_addresses
+WHERE exchange_id=$1 AND user_id=$2
+  AND NOT (currency = ANY(COALESCE(sqlc.arg(keep_currencies)::varchar[], '{}')));
 
 -- name: DeleteByUserAndExchangeID :exec
 DELETE FROM exchange_addresses WHERE exchange_id=$1 AND user_id=$2;

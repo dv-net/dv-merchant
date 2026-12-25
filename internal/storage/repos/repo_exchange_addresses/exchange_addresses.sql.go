@@ -12,20 +12,6 @@ import (
 	"github.com/google/uuid"
 )
 
-const deleteByUser = `-- name: DeleteByUser :exec
-DELETE FROM exchange_addresses WHERE exchange_id=$1 AND user_id=$2
-`
-
-type DeleteByUserParams struct {
-	ExchangeID uuid.UUID `db:"exchange_id" json:"exchange_id"`
-	UserID     uuid.UUID `db:"user_id" json:"user_id"`
-}
-
-func (q *Queries) DeleteByUser(ctx context.Context, arg DeleteByUserParams) error {
-	_, err := q.db.Exec(ctx, deleteByUser, arg.ExchangeID, arg.UserID)
-	return err
-}
-
 const deleteByUserAndExchangeID = `-- name: DeleteByUserAndExchangeID :exec
 DELETE FROM exchange_addresses WHERE exchange_id=$1 AND user_id=$2
 `
@@ -37,6 +23,23 @@ type DeleteByUserAndExchangeIDParams struct {
 
 func (q *Queries) DeleteByUserAndExchangeID(ctx context.Context, arg DeleteByUserAndExchangeIDParams) error {
 	_, err := q.db.Exec(ctx, deleteByUserAndExchangeID, arg.ExchangeID, arg.UserID)
+	return err
+}
+
+const deleteByUserExceptCurrencies = `-- name: DeleteByUserExceptCurrencies :exec
+DELETE FROM exchange_addresses
+WHERE exchange_id=$1 AND user_id=$2
+  AND NOT (currency = ANY(COALESCE($3::varchar[], '{}')))
+`
+
+type DeleteByUserExceptCurrenciesParams struct {
+	ExchangeID     uuid.UUID `db:"exchange_id" json:"exchange_id"`
+	UserID         uuid.UUID `db:"user_id" json:"user_id"`
+	KeepCurrencies []string  `db:"keep_currencies" json:"keep_currencies"`
+}
+
+func (q *Queries) DeleteByUserExceptCurrencies(ctx context.Context, arg DeleteByUserExceptCurrenciesParams) error {
+	_, err := q.db.Exec(ctx, deleteByUserExceptCurrencies, arg.ExchangeID, arg.UserID, arg.KeepCurrencies)
 	return err
 }
 
