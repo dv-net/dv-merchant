@@ -6120,6 +6120,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/APIErrors'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/APIErrors'
       summary: Request a cloud account code
       tags:
       - DVnet

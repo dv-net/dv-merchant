@@ -88,7 +88,20 @@ func TestRequestCodeFailureStaysGeneric(t *testing.T) {
 	err := svc.RequestCloudEmailCode(context.Background(), &models.User{}, "owner@example.com")
 	require.ErrorIs(t, err, ErrCloudUnavailable)
 	require.NotErrorIs(t, err, ErrInvalidCloudCode)
+	require.NotErrorIs(t, err, ErrCloudCodeRateLimited)
 	require.NotContains(t, err.Error(), "client_secret")
+}
+
+func TestRequestCodeRateLimitIsDistinct(t *testing.T) {
+	identity := &fakeIdentity{requestStatus: http.StatusTooManyRequests}
+	install := &memInstall{uuid: "stored-client", secret: "stored-secret", uuidRow: true, secretRow: true}
+	svc := testCloudService(identity, install, &memTokens{}, &recordingAdmin{})
+
+	err := svc.RequestCloudEmailCode(context.Background(), &models.User{}, "owner@example.com")
+	require.ErrorIs(t, err, ErrCloudCodeRateLimited)
+	require.NotErrorIs(t, err, ErrCloudUnavailable)
+	require.Equal(t, "too many code requests", err.Error())
+	require.NotContains(t, err.Error(), "identity service")
 }
 
 func TestConfirmStoresTokensAndReturnsNone(t *testing.T) {

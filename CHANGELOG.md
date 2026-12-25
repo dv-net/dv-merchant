@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Unreleased
 
 - feat: TON blockchain with GRAM and USDT. The GRAM balance of a hot wallet is calculated from deposits without their fees and the new `balance_change` webhook of processing, which reports the other changes: sent, attached and returned amounts, fees of sending (table `wallet_balance_changes`). Stores do not get it. **Update the merchant before enabling TON in processing**
+- fix: `POST /v1/dv-admin/console/cloud-account/request-code` returns 429 `too many code requests` when the identity service rate-limits the email code, instead of 400 `cloud account is unavailable`
 - fix: `signer_identity_public_key` is no longer returned by the root settings API: it is pinned automatically and was shown as an editable empty field before the first owner creation
 - fix: a pair without a price (delisted, e.g. `DAIUSDT` on Binance) stopped loading the exchange rates of the source that come after it: only this pair is skipped now
 - feat: remind the payer of an AML-blocked deposit to request a refund (`aml_refund` email): once a day at the time of the block, until a refund is requested or the storage period ends (`refund.storage_days` / `MERCHANT_REFUND_STORAGE_DAYS`, default 90). Sent only to the wallet `email`, not to `untrusted_email`; controlled by the store setting `aml_refund_email_notification`. The payment form link (`refund_url`) is only in emails sent by SMTP, it is not passed to the notification gateway

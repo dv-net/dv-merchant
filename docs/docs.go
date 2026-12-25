@@ -1248,6 +1248,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/APIErrors"
                         }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/APIErrors"
+                        }
                     }
                 }
             }
