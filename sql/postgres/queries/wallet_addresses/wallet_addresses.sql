@@ -89,6 +89,25 @@ FROM native_token_balance b
 WHERE wa.currency_id = $2
   AND wa.address = $1;
 
+-- name: UpdateWalletBalanceByChanges :exec
+-- The native balance of blockchains that report balance changes: deposits without their fees, which
+-- are paid by the wallet, plus wallet_balance_changes. Transfers are already in the changes. A change
+-- may come before an earlier deposit is confirmed, so the sum may be negative for a while.
+UPDATE wallet_addresses wa
+SET amount     = GREATEST(
+        COALESCE((SELECT SUM(t.amount - t.fee)
+                  FROM transactions t
+                  WHERE t.type = 'deposit'
+                    AND t.to_address = sqlc.arg(address)
+                    AND t.currency_id = sqlc.arg(currency_id)), 0)
+            + COALESCE((SELECT SUM(c.amount)
+                        FROM wallet_balance_changes c
+                        WHERE c.address = sqlc.arg(address)
+                          AND c.currency_id = sqlc.arg(currency_id)), 0), 0)::numeric,
+    updated_at = now()
+WHERE wa.currency_id = sqlc.arg(currency_id)
+  AND wa.address = sqlc.arg(address);
+
 -- name: GetAllClearByWalletID :many
 SELECT *
 FROM wallet_addresses

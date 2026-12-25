@@ -17,6 +17,7 @@ var BlockchainSortOrder = map[Blockchain]int{
 	BlockchainBitcoinCash:       6,
 	BlockchainDogecoin:          7,
 	BlockchainArbitrum:          8,
+	BlockchainTon:               9,
 }
 
 func (b Blockchain) ToPb() (commonv1.Blockchain, error) {
@@ -39,6 +40,8 @@ func (b Blockchain) ToPb() (commonv1.Blockchain, error) {
 		return commonv1.Blockchain_BLOCKCHAIN_DOGECOIN, nil
 	case BlockchainArbitrum:
 		return commonv1.Blockchain_BLOCKCHAIN_ARBITRUM, nil
+	case BlockchainTon:
+		return commonv1.Blockchain_BLOCKCHAIN_TON, nil
 	}
 	return commonv1.Blockchain_BLOCKCHAIN_UNSPECIFIED, fmt.Errorf("invalid blockchain: %s", b)
 }
@@ -63,6 +66,8 @@ func (b Blockchain) ToEPb() (commonv2.Blockchain, error) {
 		return commonv2.Blockchain_BLOCKCHAIN_DOGECOIN, nil
 	case BlockchainArbitrum:
 		return commonv2.Blockchain_BLOCKCHAIN_ARBITRUM, nil
+	case BlockchainTon:
+		return commonv2.Blockchain_BLOCKCHAIN_TON, nil
 	default:
 		return commonv2.Blockchain_BLOCKCHAIN_UNSPECIFIED, fmt.Errorf("invalid blockchain: %s", b)
 	}
@@ -88,6 +93,8 @@ func ConvertToModel(blockchain commonv1.Blockchain) Blockchain {
 		return BlockchainDogecoin
 	case commonv1.Blockchain_BLOCKCHAIN_ARBITRUM:
 		return BlockchainArbitrum
+	case commonv1.Blockchain_BLOCKCHAIN_TON:
+		return BlockchainTon
 	}
 	return ""
 }
@@ -99,6 +106,12 @@ func (b Blockchain) RecalculateNativeBalance() bool {
 	default:
 		return false
 	}
+}
+
+// ReportsBalanceChanges tells that processing reports every change of the native balance of a hot
+// wallet (WebhookKindBalanceChange): it can not be calculated from deposits and transfers.
+func (b Blockchain) ReportsBalanceChanges() bool {
+	return b == BlockchainTon
 }
 
 func (b Blockchain) KindWithdrawalRequired() bool {
@@ -150,6 +163,8 @@ func (b Blockchain) ConfirmationBlockCount() uint64 {
 		return 6
 	case BlockchainPolygon:
 		return 300
+	case BlockchainTon:
+		return 1
 	default:
 		return 0
 	}

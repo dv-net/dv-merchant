@@ -39,6 +39,10 @@ type Querier interface {
 	RestoreByWallets(ctx context.Context, dollar_1 []uuid.UUID) error
 	SoftDeleteByWallets(ctx context.Context, dollar_1 []uuid.UUID) error
 	UpdateWalletBalance(ctx context.Context, address string, currencyID string) error
+	// The native balance of blockchains that report balance changes: deposits without their fees, which
+	// are paid by the wallet, plus wallet_balance_changes. Transfers are already in the changes. A change
+	// may come before an earlier deposit is confirmed, so the sum may be negative for a while.
+	UpdateWalletBalanceByChanges(ctx context.Context, address string, currencyID string) error
 	UpdateWalletNativeTokenBalance(ctx context.Context, arg UpdateWalletNativeTokenBalanceParams) error
 }
 

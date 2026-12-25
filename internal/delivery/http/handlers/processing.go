@@ -56,6 +56,10 @@ func (h *Handler) processingCallback(c fiber.Ctx) error {
 		})
 	}
 
+	if err == nil && statusCheckRequest.Kind == models.WebhookKindBalanceChange {
+		return h.balanceChangeCallback(c)
+	}
+
 	// request binding
 	req := &processing_request.ProcessingWebhook{}
 	if err := c.Bind().Body(req); err != nil {
@@ -164,6 +168,29 @@ func (h *Handler) processingCallback(c fiber.Ctx) error {
 		if err != nil {
 			return apierror.New().AddError(err).SetHttpCode(fiber.StatusBadRequest)
 		}
+	}
+
+	return c.Status(fiber.StatusAccepted).JSON(fiber.Map{
+		responseKeySuccess: true,
+	})
+}
+
+// balanceChangeCallback handles a change of the native balance of a hot wallet
+func (h *Handler) balanceChangeCallback(c fiber.Ctx) error {
+	req := processing_request.BalanceChangeWebhook{}
+	if err := c.Bind().Body(&req); err != nil {
+		return err
+	}
+
+	currency, err := h.services.CurrencyService.GetCurrencyByBlockchainAndContract(c.Context(), req.Blockchain, req.ContractAddress)
+	if err != nil {
+		h.logger.Errorw("failed to fetch currency in balance change callback", "error", err)
+		return apierror.New().AddError(err).SetHttpCode(fiber.StatusBadRequest)
+	}
+
+	if err := h.services.CallbackService.HandleBalanceChangeCallback(c.Context(), req, currency); err != nil {
+		h.logger.Errorw("failed to save balance change", "tx_hash", req.Hash, "address", req.Address, "error", err)
+		return apierror.New().AddError(err).SetHttpCode(fiber.StatusBadRequest)
 	}
 
 	return c.Status(fiber.StatusAccepted).JSON(fiber.Map{

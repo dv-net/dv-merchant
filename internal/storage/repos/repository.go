@@ -51,6 +51,7 @@ import (
 	"github.com/dv-net/dv-merchant/internal/storage/repos/repo_users"
 	"github.com/dv-net/dv-merchant/internal/storage/repos/repo_wallet_addresses"
 	"github.com/dv-net/dv-merchant/internal/storage/repos/repo_wallet_addresses_activity_logs"
+	"github.com/dv-net/dv-merchant/internal/storage/repos/repo_wallet_balance_changes"
 	"github.com/dv-net/dv-merchant/internal/storage/repos/repo_wallets"
 	"github.com/dv-net/dv-merchant/internal/storage/repos/repo_webhook_send_histories"
 	"github.com/dv-net/dv-merchant/internal/storage/repos/repo_webhook_send_queue"
@@ -102,6 +103,7 @@ type IRepository interface {
 	Logs(opts ...Option) repo_logs.Querier
 	Notifications(opts ...Option) repo_notifications.Querier
 	UpdateBalanceQueue(opts ...Option) repo_update_balance_queue.Querier
+	WalletBalanceChanges(opts ...Option) repo_wallet_balance_changes.Querier
 	MultiWithdrawalRules(opts ...Option) repo_multi_withdrawal_rules.Querier
 	TronWalletBalanceStatistics(opts ...Option) repo_tron_wallet_balance_statistics.Querier
 	Analytics(opts ...Option) repo_analytics.Querier
@@ -161,6 +163,7 @@ type repository struct {
 	logs                        *repo_logs.Queries
 	notifications               *repo_notifications.Queries
 	updateBalanceQueue          *repo_update_balance_queue.Queries
+	walletBalanceChanges        *repo_wallet_balance_changes.Queries
 	multiWithdrawalRules        *repo_multi_withdrawal_rules.Queries
 	transferTransactions        *repo_transfer_transactions.Queries
 	tronWalletBalanceStatistics *repo_tron_wallet_balance_statistics.Queries
@@ -222,6 +225,7 @@ func InitRepository(psql *database.PostgresClient, keyValue key_value.IKeyValue)
 		exchangeChains:              repo_exchange_chains.New(psql.DB),
 		notifications:               repo_notifications.New(psql.DB),
 		updateBalanceQueue:          repo_update_balance_queue.New(psql.DB),
+		walletBalanceChanges:        repo_wallet_balance_changes.New(psql.DB),
 		multiWithdrawalRules:        repo_multi_withdrawal_rules.New(psql.DB),
 		transferTransactions:        repo_transfer_transactions.New(psql.DB),
 		tronWalletBalanceStatistics: repo_tron_wallet_balance_statistics.New(psql.DB),
@@ -569,6 +573,15 @@ func (r *repository) UpdateBalanceQueue(opts ...Option) repo_update_balance_queu
 	}
 
 	return r.updateBalanceQueue
+}
+
+func (r *repository) WalletBalanceChanges(opts ...Option) repo_wallet_balance_changes.Querier {
+	options := parseOptions(opts...)
+	if options.Tx != nil {
+		return r.walletBalanceChanges.WithTx(options.Tx)
+	}
+
+	return r.walletBalanceChanges
 }
 
 func (r *repository) MultiWithdrawalRules(opts ...Option) repo_multi_withdrawal_rules.Querier {

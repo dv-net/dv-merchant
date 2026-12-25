@@ -98,6 +98,7 @@ import (
 	repo_wallet_addresses "github.com/dv-net/dv-merchant/internal/storage/repos/repo_wallet_addresses"
 
 	repo_wallet_addresses_activity_logs "github.com/dv-net/dv-merchant/internal/storage/repos/repo_wallet_addresses_activity_logs"
+	repo_wallet_balance_changes "github.com/dv-net/dv-merchant/internal/storage/repos/repo_wallet_balance_changes"
 
 	repo_wallets "github.com/dv-net/dv-merchant/internal/storage/repos/repo_wallets"
 
@@ -2993,6 +2994,67 @@ func (_c *IStorage_WalletAddressesActivityLog_Call) Return(_a0 repo_wallet_addre
 }
 
 func (_c *IStorage_WalletAddressesActivityLog_Call) RunAndReturn(run func(...repos.Option) repo_wallet_addresses_activity_logs.Querier) *IStorage_WalletAddressesActivityLog_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// WalletBalanceChanges provides a mock function with given fields: opts
+func (_m *IStorage) WalletBalanceChanges(opts ...repos.Option) repo_wallet_balance_changes.Querier {
+	_va := make([]interface{}, len(opts))
+	for _i := range opts {
+		_va[_i] = opts[_i]
+	}
+	var _ca []interface{}
+	_ca = append(_ca, _va...)
+	ret := _m.Called(_ca...)
+
+	if len(ret) == 0 {
+		panic("no return value specified for WalletBalanceChanges")
+	}
+
+	var r0 repo_wallet_balance_changes.Querier
+	if rf, ok := ret.Get(0).(func(...repos.Option) repo_wallet_balance_changes.Querier); ok {
+		r0 = rf(opts...)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(repo_wallet_balance_changes.Querier)
+		}
+	}
+
+	return r0
+}
+
+// IStorage_WalletBalanceChanges_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'WalletBalanceChanges'
+type IStorage_WalletBalanceChanges_Call struct {
+	*mock.Call
+}
+
+// WalletBalanceChanges is a helper method to define mock.On call
+//   - opts ...repos.Option
+func (_e *IStorage_Expecter) WalletBalanceChanges(opts ...interface{}) *IStorage_WalletBalanceChanges_Call {
+	return &IStorage_WalletBalanceChanges_Call{Call: _e.mock.On("WalletBalanceChanges",
+		append([]interface{}{}, opts...)...)}
+}
+
+func (_c *IStorage_WalletBalanceChanges_Call) Run(run func(opts ...repos.Option)) *IStorage_WalletBalanceChanges_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		variadicArgs := make([]repos.Option, len(args)-0)
+		for i, a := range args[0:] {
+			if a != nil {
+				variadicArgs[i] = a.(repos.Option)
+			}
+		}
+		run(variadicArgs...)
+	})
+	return _c
+}
+
+func (_c *IStorage_WalletBalanceChanges_Call) Return(_a0 repo_wallet_balance_changes.Querier) *IStorage_WalletBalanceChanges_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *IStorage_WalletBalanceChanges_Call) RunAndReturn(run func(...repos.Option) repo_wallet_balance_changes.Querier) *IStorage_WalletBalanceChanges_Call {
 	_c.Call.Return(run)
 	return _c
 }
