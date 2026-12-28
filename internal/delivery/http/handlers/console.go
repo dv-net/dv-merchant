@@ -93,6 +93,7 @@ func (h *Handler) getAuthLink(c fiber.Ctx) error {
 //	@Param			request	body		console_request.CloudEmailCodeRequest	true	"Email"
 //	@Success		200		{object}	response.Result[string]
 //	@Failure		400		{object}	apierror.Errors
+//	@Failure		429		{object}	apierror.Errors
 //	@Router			/v1/dv-admin/console/cloud-account/request-code [post]
 func (h *Handler) requestCloudEmailCode(c fiber.Ctx) error {
 	user, err := loadAuthUser(c)
@@ -164,6 +165,8 @@ func cloudAccountError(err error) error {
 	switch {
 	case errors.Is(err, user.ErrInvalidCloudCode):
 		return apierror.New().AddError(user.ErrInvalidCloudCode).SetHttpCode(http.StatusUnprocessableEntity)
+	case errors.Is(err, user.ErrCloudCodeRateLimited):
+		return apierror.New().AddError(user.ErrCloudCodeRateLimited).SetHttpCode(http.StatusTooManyRequests)
 	case errors.Is(err, user.ErrInvalidCloudEmail):
 		return apierror.New().AddError(user.ErrInvalidCloudEmail).SetHttpCode(http.StatusBadRequest)
 	case errors.Is(err, user.ErrCloudUnavailable):

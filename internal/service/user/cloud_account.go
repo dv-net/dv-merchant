@@ -146,6 +146,10 @@ func (s *Service) RequestCloudEmailCode(ctx context.Context, _ *models.User, ema
 		return err
 	}
 	if err = s.identity.RequestEmailCode(ctx, email, clientUUID, secret); err != nil {
+		var status *oauth.StatusError
+		if errors.As(err, &status) && status.Status == http.StatusTooManyRequests {
+			return ErrCloudCodeRateLimited
+		}
 		s.logCloud("request cloud email code", err)
 		return ErrCloudUnavailable
 	}
@@ -514,7 +518,8 @@ func isCloudSentinel(err error) bool {
 	return errors.Is(err, ErrCloudNotLinked) ||
 		errors.Is(err, ErrCloudUnavailable) ||
 		errors.Is(err, ErrInvalidCloudEmail) ||
-		errors.Is(err, ErrInvalidCloudCode)
+		errors.Is(err, ErrInvalidCloudCode) ||
+		errors.Is(err, ErrCloudCodeRateLimited)
 }
 
 func normalizeCloudEmail(email string) (string, error) {
