@@ -15,9 +15,9 @@ require (
 	github.com/btcsuite/btcd/btcutil v1.1.7-0.20250213152832-bb52d7d78d9c
 	github.com/casbin/casbin/v2 v2.120.0
 	github.com/cbroglie/mustache v1.4.0
-	github.com/dv-net/dv-processing v0.10.1-RC04
+	github.com/dv-net/dv-processing v0.10.1
 	github.com/dv-net/dv-proto v0.5.10
-	github.com/dv-net/dv-signer v0.0.1
+	github.com/dv-net/dv-signer v0.0.2
 	github.com/dv-net/email-template v0.1.9
 	github.com/dv-net/go-bip39 v1.1.1
 	github.com/dv-net/mx v0.1.3
