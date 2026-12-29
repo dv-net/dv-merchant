@@ -87,9 +87,7 @@ github.com/btcsuite/btcd/btcutil v1.1.7-0.20250213152832-bb52d7d78d9c/go.mod h1:
 github.com/btcsuite/btcd/chaincfg/chainhash v1.1.1-0.20250213152832-bb52d7d78d9c h1:j7wXaK5a/x7gpxjsJTqQ2v5zqor2Vz7rM560Iz/GuIc=
 github.com/btcsuite/btcd/chaincfg/chainhash v1.1.1-0.20250213152832-bb52d7d78d9c/go.mod h1:Y72Ren9gfhlEvnwnT78BGcSNO2UMphTKLn9AorF+5rg=
 github.com/btcsuite/btclog v0.0.0-20170628155309-84c8d2346e9f/go.mod h1:TdznJufoqS23FtqVCzL0ZqgP5MqXbb4fg/WgDys70nA=
-github.com/btcsuite/go-socks v0.0.0-20170105172521-4720035b7bfd h1:R/opQEbFEy9JGkIguV40SvRY1uliPX8ifOvi6ICsFCw=
 github.com/btcsuite/go-socks v0.0.0-20170105172521-4720035b7bfd/go.mod h1:HHNXQzUsZCxOoE+CPiyCTO6x34Zs86zZUiwtpXoGdtg=
-github.com/btcsuite/websocket v0.0.0-20150119174127-31079b680792 h1:R8vQdOQdZ9Y3SkEwmHoWBmX1DNXhXZqlTpq6s4tyJGc=
 github.com/btcsuite/websocket v0.0.0-20150119174127-31079b680792/go.mod h1:ghJtEyQwv5/p4Mg4C0fgbePVuGr935/5ddU9Z3TmDRY=
 github.com/btcsuite/winsvc v1.0.0/go.mod h1:jsenWakMcC0zFBFurPLEAyrnc/teJEM1O46fmI40EZs=
 github.com/butuzov/ireturn v0.4.0 h1:+s76bF/PfeKEdbG8b54aCocxXmi0wvYdOVsWxVO7n8E=
@@ -167,8 +165,10 @@ github.com/docker/go-units v0.5.0 h1:69rxXcBk27SvSaaxTtLh/8llcHD8vYHT7WSdRZ/jvr4
 github.com/docker/go-units v0.5.0/go.mod h1:fgPhTUdO+D/Jk86RDLlptpiXQzgHJF7gydDDbaIK4Dk=
 github.com/dromara/carbon/v2 v2.5.4 h1:BkftNHVCkEwzv6ZuFiB/R1rLHaw6ufbCVkyLDCf3GeY=
 github.com/dromara/carbon/v2 v2.5.4/go.mod h1:zyPlND2o27sKKkRmdgLbk/qYxkmmH6Z4eE8OoM0w3DM=
-github.com/dv-net/dv-processing v0.10.1-RC02 h1:4aLPMgxqtQHWDBo44nVhsQ6Pzhp6B67Nme0u1EErrjc=
-github.com/dv-net/dv-processing v0.10.1-RC02/go.mod h1:etuB7sNLZXQuQVjLuDsBCHyqLvDFc062NRbb47J90oY=
+github.com/dv-net/dv-processing v0.10.1-RC03 h1:Mb/pOVBTZGdzr6nIFiW5QWeNt4SRE5fajRzO7YpXVjs=
+github.com/dv-net/dv-processing v0.10.1-RC03/go.mod h1:FGASZMuKDzrCbYPFH9MN0auaJ6JjykEvgkBuHayjIrM=
+github.com/dv-net/dv-processing v0.10.1-RC04 h1:tqOflO/ilk4airhEu4JYdVVyUdlQU6hAOoIKuQsfcrI=
+github.com/dv-net/dv-processing v0.10.1-RC04/go.mod h1:FGASZMuKDzrCbYPFH9MN0auaJ6JjykEvgkBuHayjIrM=
 github.com/dv-net/dv-proto v0.5.10 h1:TvIG6mEJAp0ofcDmcTrycM7WgqeCuunKhOY8DJMjORg=
 github.com/dv-net/dv-proto v0.5.10/go.mod h1:ailyqFT8xw7byWr1++NoVjOpgqIm+n7Y49rwLRstbT8=
 github.com/dv-net/dv-signer v0.0.1 h1:mj/vL1xcrN01zvQJsmbUOA5dpI9MH+zPj1DKlcvbcgc=

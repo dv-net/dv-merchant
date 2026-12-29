@@ -204,8 +204,10 @@ type CheckRefundResult struct {
 	EstimatedFee *string
 	// FeeFromAmount - the fee is subtracted from the refund amount
 	FeeFromAmount bool
-	// ToSender - the destination is the sender of the deposit, the refund does not require TOTP
+	// ToSender - the destination is the sender of the deposit
 	ToSender bool
+	// TOTPRequired - processing creates the refund only with the owner's TOTP
+	TOTPRequired bool
 	// FeeBalance is the native coin balance of the deposit address paying the fee, set for tokens
 	FeeBalance decimal.NullDecimal
 	// FeeShortage is the native coin to add to the deposit address to pay the fee, set for tokens

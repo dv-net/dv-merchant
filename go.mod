@@ -15,7 +15,7 @@ require (
 	github.com/btcsuite/btcd/btcutil v1.1.7-0.20250213152832-bb52d7d78d9c
 	github.com/casbin/casbin/v2 v2.120.0
 	github.com/cbroglie/mustache v1.4.0
-	github.com/dv-net/dv-processing v0.10.1-RC02
+	github.com/dv-net/dv-processing v0.10.1-RC04
 	github.com/dv-net/dv-proto v0.5.10
 	github.com/dv-net/dv-signer v0.0.1
 	github.com/dv-net/email-template v0.1.9
@@ -98,8 +98,6 @@ require (
 	github.com/breml/errchkjson v0.4.1 // indirect
 	github.com/btcsuite/btcd/btcec/v2 v2.3.5-0.20250213152832-bb52d7d78d9c // indirect
 	github.com/btcsuite/btcd/chaincfg/chainhash v1.1.1-0.20250213152832-bb52d7d78d9c // indirect
-	github.com/btcsuite/go-socks v0.0.0-20170105172521-4720035b7bfd // indirect
-	github.com/btcsuite/websocket v0.0.0-20150119174127-31079b680792 // indirect
 	github.com/butuzov/ireturn v0.4.0 // indirect
 	github.com/butuzov/mirror v1.3.0 // indirect
 	github.com/casbin/govaluate v1.9.0 // indirect

@@ -507,6 +507,7 @@ func (s *Service) CheckRefund(ctx context.Context, params FundsWithdrawalParams)
 		EstimatedFee:       resp.Msg.EstimatedFee,
 		FeeFromAmount:      resp.Msg.GetFeeFromAmount(),
 		ToSender:           resp.Msg.GetToSender(),
+		TOTPRequired:       resp.Msg.GetTotpRequired(),
 		FeeBalance:         feeBalance,
 		FeeShortage:        feeShortage,
 		ActivationRequired: resp.Msg.GetActivationRequired(),

@@ -139,6 +139,7 @@ type fakeRefundRequests struct {
 	repo_refund_requests.ICustomQuerier
 	existing *models.RefundRequest
 	created  *repo_refund_requests.CreateParams
+	saved    *models.RefundRequest // returned by Create when set
 }
 
 func (f *fakeRefundRequests) GetByBlockedTransactionID(context.Context, uuid.UUID) (*models.RefundRequest, error) {
@@ -150,9 +151,12 @@ func (f *fakeRefundRequests) GetByBlockedTransactionID(context.Context, uuid.UUI
 
 var errCreateStopped = errors.New("create stopped by the test")
 
-// Create records the params and fails, so the test does not reach sending to processing
+// Create records the params. It fails if saved is not set, so the test does not reach sending to processing
 func (f *fakeRefundRequests) Create(_ context.Context, arg repo_refund_requests.CreateParams) (*models.RefundRequest, error) {
 	f.created = &arg
+	if f.saved != nil {
+		return f.saved, nil
+	}
 	return nil, errCreateStopped
 }
 
@@ -307,6 +311,17 @@ func TestEstimateRefundToSender(t *testing.T) {
 		assert.Equal(t, testSenderAddress, res.DestinationAddress)
 		assert.Equal(t, []string{testSenderAddress}, f.executor.checkedDests)
 		assert.False(t, res.RequiresReview)
+		assert.True(t, res.ToSender)
+	})
+
+	t.Run("review is required when processing needs totp", func(t *testing.T) {
+		f := newToSenderFixture(strPtr(setting.RefundAuthModeCustomAddressOnly), true)
+		f.executor.result = &processing.CheckRefundResult{TOTPRequired: true}
+
+		res, err := f.svc.EstimateRefundToSender(ctx, f.dto())
+		require.NoError(t, err)
+		assert.True(t, res.RequiresReview)
+		assert.True(t, res.ToSender, "the confirmation code is not needed for the sender")
 	})
 
 	t.Run("stored sender address is not used", func(t *testing.T) {
@@ -365,6 +380,18 @@ func TestCreateRefundToSender(t *testing.T) {
 		assert.Equal(t, f.btx.ID, created.BlockedTransactionID)
 		assert.Equal(t, f.btx.WalletID, created.WalletID)
 		assert.Equal(t, f.btx.StoreID, created.StoreID)
+	})
+
+	t.Run("no transfer is created when processing needs totp", func(t *testing.T) {
+		f := newToSenderFixture(strPtr(setting.RefundAuthModeCustomAddressOnly), true)
+		f.executor.result = &processing.CheckRefundResult{TOTPRequired: true}
+		f.refunds.saved = &models.RefundRequest{ID: uuid.New(), Status: constants.RefundStatusPendingReview}
+
+		// the fakes panic on an attempt to create the transfer or to send the refund
+		res, err := f.svc.CreateRefundToSender(ctx, f.dto())
+		require.NoError(t, err)
+		assert.Equal(t, f.refunds.saved, res)
+		assert.Equal(t, constants.RefundStatusPendingReview, f.refunds.created.Status)
 	})
 
 	t.Run("not created to an address which is not a sender", func(t *testing.T) {

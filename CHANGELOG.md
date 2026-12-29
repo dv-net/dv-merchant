@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
-- change: processing no longer schedules refunds to the deposit sender without TOTP by default (its setting `transfers.refund_without_totp`): such requests stay in `pending_review` until the owner approves them with TOTP. It is not shown as an error of the request
+- change: processing no longer schedules refunds to the deposit sender without TOTP by default (its setting `transfers.refund_without_totp`): such requests stay in `pending_review` until the owner approves them with TOTP. No transfer is created for them until then, and the refund estimate returns `requires_review: true`; `code_required` of the external API still depends only on the address. Needs processing with `totp_required` in `CheckRefund`
 - feat: TON blockchain with GRAM and USDT. The GRAM balance of a hot wallet is calculated from deposits without their fees and the new `balance_change` webhook of processing, which reports the other changes: sent, attached and returned amounts, fees of sending (table `wallet_balance_changes`). Stores do not get it. **Update the merchant before enabling TON in processing**
 - fix: `POST /v1/dv-admin/console/cloud-account/request-code` returns 429 `too many code requests` when the identity service rate-limits the email code, instead of 400 `cloud account is unavailable`
 - fix: `signer_identity_public_key` is no longer returned by the root settings API: it is pinned automatically and was shown as an editable empty field before the first owner creation

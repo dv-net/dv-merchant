@@ -58,7 +58,10 @@ type EstimateDTO struct {
 	// FeeShortageUSD is FeeShortage (fee minus the fee balance) in USD at the same rate. Invalid when the shortage is not reported or a non-zero shortage has no rate
 	FeeShortageUSD     decimal.NullDecimal
 	ActivationRequired bool
-	RequiresReview     bool
+	// ToSender - the destination is the sender of the deposit
+	ToSender bool
+	// RequiresReview - the refund is sent only after the store owner approves it
+	RequiresReview bool
 }
 
 type claimCheck struct {
