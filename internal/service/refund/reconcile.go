@@ -97,7 +97,8 @@ func (s *Service) reconcileOne(ctx context.Context, ref *models.RefundRequest) e
 			"transfer_id", ref.TransferID.UUID,
 		)
 
-		return s.revertUnsent(ctx, ref.ID, ref.TransferID.UUID, "refund was not created in processing")
+		const reason = "refund was not created in processing"
+		return s.revertUnsent(ctx, ref.ID, ref.TransferID.UUID, reason, pgtype.Text{String: reason, Valid: true})
 	}
 	if err != nil {
 		return fmt.Errorf("get transfer from processing: %w", err)

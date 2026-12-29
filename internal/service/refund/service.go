@@ -52,7 +52,7 @@ var (
 	ErrRefundAlreadyRequested  = errors.New("a refund request already exists for this transaction")
 	ErrRefundNotOwned          = errors.New("refund request does not belong to the user")
 	ErrRefundNotPendingReview  = errors.New("refund request is not pending review")
-	ErrRefundTwoFactorRequired = errors.New("two-factor authentication must be enabled and confirmed to approve refunds")
+	ErrRefundTwoFactorRequired = errors.New("the refund must be approved with a two-factor authentication code")
 	ErrRefundTwoFactorInvalid  = errors.New("invalid two-factor authentication code")
 	ErrRefundInsufficientFee   = errors.New("not enough native coin on the deposit address to pay the refund network fee")
 	ErrRefundInsufficientFunds = errors.New("not enough funds on the deposit address to refund the deposit")
@@ -408,10 +408,16 @@ func (s *Service) createRefund(ctx context.Context, checked *claimCheck, email p
 	if err != nil {
 		// the request stays pending review with the reason (the admin can approve it manually)
 		// or in processing when the result is unknown (resolved by the reconciliation)
-		s.logger.Errorw("failed to schedule refund to the deposit sender",
-			"refund_request_id", ref.ID,
-			"error", err,
-		)
+		if errors.Is(err, ErrRefundTwoFactorRequired) {
+			s.logger.Infow("refund to the deposit sender needs TOTP, the request waits for the approval",
+				"refund_request_id", ref.ID,
+			)
+		} else {
+			s.logger.Errorw("failed to schedule refund to the deposit sender",
+				"refund_request_id", ref.ID,
+				"error", err,
+			)
+		}
 
 		current, getErr := s.storage.RefundRequests().GetById(ctx, ref.ID)
 		if getErr != nil {
@@ -427,8 +433,9 @@ func (s *Service) createRefund(ctx context.Context, checked *claimCheck, email p
 
 // sendRefund claims a pending review request and sends the refund to processing.
 //
-// Without TOTP processing accepts only refunds back to the deposit sender and delays them
-// by the cooldown (status scheduled). With TOTP the refund is sent immediately (status processing).
+// Without TOTP processing accepts only refunds back to the deposit sender, when its setting
+// refund_without_totp is on, and delays them by the cooldown (status scheduled). When it is off,
+// the request goes back to pending review. With TOTP the refund is sent immediately (status processing).
 //
 // The call to processing is never made inside a database transaction:
 //  1. the request is claimed (pending_review -> processing) and its refund transfer is created
@@ -492,7 +499,7 @@ func (s *Service) sendRefund(ctx context.Context, refundRequestID uuid.UUID, tot
 		return nil, fmt.Errorf("send refund: %w", sendErr)
 	}
 
-	if err := s.revertUnsent(ctx, claimed.ID, transfer.ID, sendErr.Error()); err != nil {
+	if err := s.revertUnsent(ctx, claimed.ID, transfer.ID, sendErr.Error(), unsentLastError(sendErr, totp)); err != nil {
 		s.logger.Errorw("failed to return refund request to pending review",
 			"refund_request_id", claimed.ID,
 			"transfer_id", transfer.ID,
@@ -582,15 +589,15 @@ func (s *Service) markSent(ctx context.Context, id uuid.UUID, transferID uuid.Nu
 }
 
 // revertUnsent returns the request to pending review when processing did not create the refund
-// and fails its refund transfer
-func (s *Service) revertUnsent(ctx context.Context, id, transferID uuid.UUID, reason string) error {
+// and fails its refund transfer with the reason. lastError is shown to the admin in the request
+func (s *Service) revertUnsent(ctx context.Context, id, transferID uuid.UUID, reason string, lastError pgtype.Text) error {
 	return repos.BeginTxFunc(ctx, s.storage.PSQLConn(), pgx.TxOptions{}, func(tx pgx.Tx) error {
 		rows, err := s.storage.RefundRequests(repos.WithTx(tx)).RevertUnsent(ctx, repo_refund_requests.RevertUnsentParams{
 			ID:            id,
 			TransferID:    uuid.NullUUID{UUID: transferID, Valid: true},
 			CurrentStatus: constants.RefundStatusProcessing,
 			NewStatus:     constants.RefundStatusPendingReview,
-			LastError:     pgtype.Text{String: TruncateRefundError(reason), Valid: true},
+			LastError:     lastError,
 		})
 		if err != nil {
 			return fmt.Errorf("revert refund request: %w", err)
@@ -613,6 +620,16 @@ func (s *Service) revertUnsent(ctx context.Context, id, transferID uuid.UUID, re
 
 		return nil
 	})
+}
+
+// unsentLastError returns the error saved in a request which processing did not accept.
+// A refund sent without TOTP that needs it is not a failure: the request just waits for the approval.
+func unsentLastError(err error, totp *string) pgtype.Text {
+	if totp == nil && errors.Is(err, ErrRefundTwoFactorRequired) {
+		return pgtype.Text{}
+	}
+
+	return pgtype.Text{String: TruncateRefundError(err.Error()), Valid: true}
 }
 
 // isAmbiguousProcessingError reports whether processing may have handled the request despite the error:

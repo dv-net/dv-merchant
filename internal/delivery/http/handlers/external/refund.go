@@ -96,7 +96,7 @@ func (h *Handler) sendRefundCode(c fiber.Ctx) error {
 // createRefund creates a refund request of the store's blocked transaction.
 //
 //	@Summary		Create a refund of a blocked transaction
-//	@Description	Creates a refund request of a blocked transaction of the store. A refund to a sender of the deposit is scheduled without a code and sent after the cooldown (status scheduled). A refund to another address requires the code sent to the wallet email (send-code) and is sent after the store owner approves it (status pending_review)
+//	@Description	Creates a refund request of a blocked transaction of the store. A refund to a sender of the deposit does not require a code, it is sent after the store owner approves it with TOTP (status pending_review) or, if processing allows refunds without TOTP, after the cooldown (status scheduled). A refund to another address requires the code sent to the wallet email (send-code) and is sent after the store owner approves it (status pending_review)
 //	@Tags			Refund
 //	@Accept			json
 //	@Produce		json
