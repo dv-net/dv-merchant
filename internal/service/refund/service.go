@@ -243,7 +243,8 @@ func (s *Service) buildEstimate(ctx context.Context, checked *claimCheck) (*Esti
 		FeeBalance:           checked.result.FeeBalance,
 		FeeShortage:          checked.result.FeeShortage,
 		ActivationRequired:   checked.result.ActivationRequired,
-		RequiresReview:       !checked.result.ToSender,
+		ToSender:             checked.result.ToSender,
+		RequiresReview:       requiresReview(checked.result),
 	}
 
 	if checked.result.EstimatedFee != nil {
@@ -371,6 +372,13 @@ func (s *Service) CreateRefundToSender(ctx context.Context, dto ToSenderDTO) (*m
 	return s.createRefund(ctx, checked, pgtype.Text{}, constants.RefundAuthMethodNone)
 }
 
+// requiresReview reports whether the store owner must approve the refund with TOTP: it is sent
+// to a new address or processing does not accept it without TOTP.
+// Processing determines the deposit senders from the blockchain
+func requiresReview(check *processing.CheckRefundResult) bool {
+	return !check.ToSender || check.TOTPRequired
+}
+
 func (s *Service) createRefund(ctx context.Context, checked *claimCheck, email pgtype.Text, authMethod string) (*models.RefundRequest, error) {
 	btx, check := checked.btx, checked.result
 
@@ -398,9 +406,8 @@ func (s *Service) createRefund(ctx context.Context, checked *claimCheck, email p
 		return nil, fmt.Errorf("create refund request: %w", err)
 	}
 
-	// a refund to a new address is sent only after the manual review.
-	// Processing determines the deposit senders from the blockchain
-	if !check.ToSender {
+	// such refund is sent only after the manual review, its transfer is created on the approval
+	if requiresReview(check) {
 		return ref, nil
 	}
 

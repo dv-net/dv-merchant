@@ -53,3 +53,13 @@ func TestRefundEstimateResponseFeeUSD(t *testing.T) {
 	assert.Equal(t, "12.34", quotedPayload["estimated_fee_usd"])
 	assert.Equal(t, "0.5", quotedPayload["fee_shortage_usd"])
 }
+
+func TestExternalRefundEstimateCodeRequired(t *testing.T) {
+	// a refund to the sender may need the approval of the store owner, but never the email code
+	got := NewExternalRefundEstimateResponse(&refund.EstimateDTO{ToSender: true, RequiresReview: true})
+	assert.False(t, got.CodeRequired)
+	assert.True(t, got.RequiresReview)
+
+	got = NewExternalRefundEstimateResponse(&refund.EstimateDTO{RequiresReview: true})
+	assert.True(t, got.CodeRequired)
+}

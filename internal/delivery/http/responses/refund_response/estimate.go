@@ -64,6 +64,6 @@ func NewExternalRefundEstimateResponse(e *refund.EstimateDTO) *ExternalRefundEst
 	return &ExternalRefundEstimateResponse{
 		RefundEstimateResponse: NewRefundEstimateResponse(e),
 		FromAddress:            e.FromAddress,
-		CodeRequired:           e.RequiresReview,
+		CodeRequired:           !e.ToSender,
 	}
 }
