@@ -7,7 +7,9 @@ import (
 	"github.com/dv-net/dv-merchant/internal/delivery/http/handlers/external"
 	"github.com/dv-net/dv-merchant/internal/delivery/http/handlers/public"
 	"github.com/dv-net/dv-merchant/internal/delivery/middleware"
+	"github.com/dv-net/dv-merchant/internal/security/maliciousrequest"
 	"github.com/dv-net/dv-merchant/internal/service"
+	"github.com/dv-net/dv-merchant/pkg/key_value"
 	"github.com/dv-net/dv-merchant/pkg/logger"
 
 	"github.com/gofiber/fiber/v3"
@@ -18,16 +20,20 @@ import (
 const dvLanding = "https://dv.net"
 
 type Router struct {
-	config   config.HTTPConfig
-	services *service.Services
-	logger   logger.Logger
+	config    config.HTTPConfig
+	malicious config.MaliciousRequest
+	services  *service.Services
+	kv        key_value.IKeyValue
+	logger    logger.Logger
 }
 
-func NewRouter(conf config.HTTPConfig, services *service.Services, logger logger.Logger) *Router {
+func NewRouter(conf config.HTTPConfig, malicious config.MaliciousRequest, services *service.Services, kv key_value.IKeyValue, log logger.Logger) *Router {
 	return &Router{
-		config:   conf,
-		services: services,
-		logger:   logger,
+		config:    conf,
+		malicious: malicious,
+		services:  services,
+		kv:        kv,
+		logger:    log,
 	}
 }
 
@@ -53,6 +59,7 @@ func (r *Router) Init(app *fiber.App) {
 		app.Use(cors.New(corsConfig))
 	}
 
+	app.Use(middleware.MaliciousRequest(r.maliciousGuard(), r.services.AuthService))
 	app.Use(middleware.CacheControlMiddleware())
 	app.Use(middleware.ClickjackingMiddleware())
 
@@ -90,4 +97,22 @@ func (r *Router) landingRedirect(app *fiber.App) {
 
 		return c.Redirect().To("dv-admin")
 	})
+}
+
+func (r *Router) maliciousGuard() *maliciousrequest.Guard {
+	prefixes := r.malicious.ExcludedPathPrefixes
+	if prefixes == nil {
+		prefixes = []string{"/ping"}
+	}
+	prefix := r.malicious.KeyPrefix
+	if prefix == "" {
+		prefix = "dv-merchant"
+	}
+	return &maliciousrequest.Guard{
+		Detector: maliciousrequest.NewDetector(),
+		Bans:     maliciousrequest.NewBanStore(r.kv, prefix),
+		Office:   maliciousrequest.NewOfficeIps(r.malicious.OfficeIps),
+		Paths:    maliciousrequest.NewPathExclusions(prefixes),
+		Log:      r.logger,
+	}
 }

@@ -38,6 +38,7 @@ type (
 		Auth                Auth                      `yaml:"auth"`
 		Oauth               OAuthConfig               `yaml:"oauth"`
 		NotificationGateway NotificationGatewayConfig `yaml:"notification_gateway"`
+		MaliciousRequest    MaliciousRequest          `yaml:"malicious_request"`
 	}
 
 	OAuthConfig struct {
@@ -46,6 +47,12 @@ type (
 
 	NotificationGatewayConfig struct {
 		BaseURL string `yaml:"base_url" default:"https://gw.dv.net/notifications" usage:"base URL for dv_net outbound mail; the client appends /notifications and the default already ends with that prefix" example:"https://gw.dv.net/notifications"`
+	}
+
+	MaliciousRequest struct {
+		KeyPrefix            string   `yaml:"key_prefix" default:"dv-merchant"`
+		OfficeIps            []string `yaml:"office_ips" usage:"exact IPs or CIDR ranges that are blocked but not banned"`
+		ExcludedPathPrefixes []string `yaml:"excluded_path_prefixes" usage:"request path prefixes that skip inspection and an existing ban"`
 	}
 
 	Auth struct {

@@ -48,6 +48,7 @@ type IAuth interface { //nolint:interfacebloat
 	VerifyWalletCode(ctx context.Context, walletID, storeID uuid.UUID, email, code string) (*Token, error)
 	SendRefundConfirmationCode(ctx context.Context, walletID, blockedTransactionID uuid.UUID, destinationAddress string) error
 	VerifyRefundConfirmationCode(ctx context.Context, walletID, blockedTransactionID uuid.UUID, destinationAddress, code string) (string, error)
+	RevokeUserSessions(ctx context.Context, userID uuid.UUID) error
 }
 
 type Service struct {
@@ -195,6 +196,17 @@ func (s *Service) Logout(ctx context.Context, hashedToken string) error {
 
 	if err := s.storage.PersonalAccessToken().Delete(ctx, token.ID); err != nil {
 		return fmt.Errorf("delete token: %w", err)
+	}
+
+	return nil
+}
+
+func (s *Service) RevokeUserSessions(ctx context.Context, userID uuid.UUID) error {
+	if err := s.storage.PersonalAccessToken().DeleteByUserAndName(ctx, repo_personal_access_tokens.DeleteByUserAndNameParams{
+		TokenableID: userID,
+		Name:        tokenNameAuth,
+	}); err != nil {
+		return fmt.Errorf("revoke user sessions: %w", err)
 	}
 
 	return nil
